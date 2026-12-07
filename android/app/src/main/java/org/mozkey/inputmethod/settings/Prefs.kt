@@ -75,6 +75,14 @@ class Prefs(context: Context) {
             .putString(KEY_KANA_FLICK_STYLE, if (value == KanaFlickStyle.TURN) STYLE_TURN else STYLE_FLICK)
             .apply()
 
+    /**
+     * Trim flick: a flick from the keyboard's outer edge (function keys, candidate
+     * bar) into the character keys types "っ". Only used with the turn flick style.
+     */
+    var trimFlick: Boolean
+        get() = raw.getBoolean(KEY_TRIM_FLICK, true)
+        set(value) = raw.edit().putBoolean(KEY_TRIM_FLICK, value).apply()
+
     /** One of the Theme.ID_* values. */
     var keyboardTheme: String
         get() = raw.getString(KEY_KEYBOARD_THEME, DEFAULT_KEYBOARD_THEME) ?: DEFAULT_KEYBOARD_THEME
@@ -115,6 +123,7 @@ class Prefs(context: Context) {
         const val KEY_KANA_FLICK_STYLE = "kana_flick_style"
         const val STYLE_FLICK = "flick"
         const val STYLE_TURN = "turn"
+        const val KEY_TRIM_FLICK = "trim_flick"
         const val KEY_KEYBOARD_THEME = "keyboard_theme"
         const val KEY_KEY_BORDERS = "key_borders"
         const val DEFAULT_KEYBOARD_THEME = "system"

@@ -61,6 +61,12 @@ class SettingsActivity : Activity() {
 
         // ---- 入力
         content.addView(ui.sectionTitle(getString(R.string.settings_input)))
+        // Only meaningful with the turn flick style, so it follows that switch.
+        val trimFlickRow = ui.toggleRow(
+            getString(R.string.settings_trim_flick), getString(R.string.settings_trim_flick_note),
+            prefs.trimFlick,
+        ) { prefs.trimFlick = it }
+        ui.setRowEnabled(trimFlickRow, prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN)
         content.addView(
             ui.card(
                 ui.toggleRow(
@@ -75,7 +81,9 @@ class SettingsActivity : Activity() {
                     prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN,
                 ) { checked ->
                     prefs.kanaFlickStyle = if (checked) Prefs.KanaFlickStyle.TURN else Prefs.KanaFlickStyle.FLICK
+                    ui.setRowEnabled(trimFlickRow, checked)
                 },
+                trimFlickRow,
                 ui.toggleRow(
                     getString(R.string.settings_live_conversion), getString(R.string.settings_live_conversion_note),
                     prefs.liveConversion,

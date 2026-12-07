@@ -75,6 +75,8 @@
     <string name="settings_flick_sensitivity_default">フリック感度: %1$d / %2$d（%3$d dp・標準）</string>
     <string name="settings_flick_sensitivity_note">右ほど短い指の移動でフリックと判定します（dp はフリックと判定するまでの移動距離）。タップがフリックになってしまう場合は左へ、フリックが効きにくい場合は右へ動かしてください。両端に近い設定では誤判定が増えることがあります。</string>
     <string name="settings_turn_flick">ターンフリック</string>
+    <string name="settings_trim_flick">トリムフリック</string>
+    <string name="settings_trim_flick_note">キーボードの外周（左右の機能キーや変換候補の欄）から文字キーの上へ指を滑らせて離すと「っ」を入力します。文字キーに届く前に離せば、押したキーの通常の動作になります。⌫・←・→ からは始まりません。ターンフリックがオンのときのみ有効です。</string>
     <string name="settings_turn_flick_note">フリックの途中で曲げて濁音・半濁音・小書き（ぁ・ゃ など）を入力します。あ段は右上（ぱ は左上）へ斜めにフリックします。12 キー配列のときのみ有効です。曲げる先はガイドの角に表示されるので、「フリック中に上下左右の文字を表示する」をオンにしておくことをおすすめします。</string>
 
     <string name="settings_diagnostics">診断</string>

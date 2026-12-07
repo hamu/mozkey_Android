@@ -215,6 +215,12 @@ class Ui(private val context: Context) {
         }
     }
 
+    /** Greys out a row (and stops it from reacting) while what it controls does not apply. */
+    fun setRowEnabled(row: View, enabled: Boolean) {
+        row.isEnabled = enabled
+        row.alpha = if (enabled) 1f else 0.4f
+    }
+
     /** Free-form content placed inside a card with the standard row padding. */
     fun block(vararg children: View): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL

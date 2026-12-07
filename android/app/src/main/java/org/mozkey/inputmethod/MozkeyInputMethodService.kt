@@ -165,6 +165,7 @@ class MozkeyInputMethodService :
         keyboard.flickPreviewEnabled = prefs.flickPreview
         keyboard.flickThresholdDp = prefs.flickThresholdDp.toFloat()
         keyboard.turnFlickEnabled = prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN
+        keyboard.trimFlickEnabled = prefs.trimFlick
         // Trim flicks that start on the candidate bar are recognized by the keyboard.
         bar.trimTarget = keyboard
         keyboard.overflowTop = barHeight.toFloat()
@@ -339,6 +340,7 @@ class MozkeyInputMethodService :
                 keyboardView?.flickThresholdDp = prefs.flickThresholdDp.toFloat()
             Prefs.KEY_KANA_FLICK_STYLE ->
                 keyboardView?.turnFlickEnabled = prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN
+            Prefs.KEY_TRIM_FLICK -> keyboardView?.trimFlickEnabled = prefs.trimFlick
             Prefs.KEY_SHOW_IME_SWITCH_KEY -> updateKeyboard()
             Prefs.KEY_KEYBOARD_HEIGHT -> keyboardView?.heightScale = prefs.keyboardHeightPercent / 100f
             Prefs.KEY_ZENZ, Prefs.KEY_LIVE_CONVERSION -> {
