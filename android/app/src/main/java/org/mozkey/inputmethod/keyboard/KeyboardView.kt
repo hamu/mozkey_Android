@@ -19,8 +19,13 @@ import kotlin.math.sign
  * Supports tap, four-direction flick, key repeat and long press. A second finger
  * landing while the first is still down commits the first key, so fast two-thumb
  * typing on the QWERTY layouts does not drop characters.
+ *
+ * In the turn flick style it also recognizes the trim flick (design notes §12):
+ * a touch that starts on a release-fired function key, or on the candidate bar
+ * (handed over through [CandidateBarView.TrimTarget]), and is released inside the
+ * character key area types "っ".
  */
-class KeyboardView(context: Context) : View(context) {
+class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarget {
 
     interface Listener {
         fun onKey(action: KeyAction)
@@ -54,6 +59,12 @@ class KeyboardView(context: Context) : View(context) {
                 invalidate()
             }
         }
+
+    /**
+     * Trim flick (design notes §12): only used together with [turnFlickEnabled] and
+     * on layouts with turn flick keys. Off = everything behaves as before.
+     */
+    var trimFlickEnabled = true
 
     /** Space above / below this view that the flick guide may draw into, in pixels. */
     var overflowTop = 0f
@@ -94,6 +105,19 @@ class KeyboardView(context: Context) : View(context) {
     private val timer = Handler(Looper.getMainLooper())
     private var active: ActiveTouch? = null
 
+    /** Bounding box of the character (non-function) keys: where a trim flick lands. */
+    private var charArea = TrimTracker.Area(0f, 0f, 0f, 0f)
+
+    /** True when the current layout has turn flick keys (the 12-key kana layout). */
+    private var layoutHasTurnKeys = false
+
+    /** A trim flick that started on the candidate bar ([startExternalTrim]). */
+    private class ExternalTrim(val pointerId: Int, val offsetX: Float, val offsetY: Float, val tracker: TrimTracker)
+
+    private var externalTrim: ExternalTrim? = null
+    private val sourceLocation = IntArray(2)
+    private val ownLocation = IntArray(2)
+
     private class PlacedKey(val key: Key, val rect: RectF)
 
     private class ActiveTouch(val pointerId: Int, val placed: PlacedKey, val downX: Float, val downY: Float) {
@@ -103,6 +127,9 @@ class KeyboardView(context: Context) : View(context) {
 
         /** Set when this touch is recognized as a turn flick. */
         var turn: TurnEngine? = null
+
+        /** Set when this touch started on a key that can begin a trim flick. */
+        var trim: TrimTracker? = null
     }
 
     private val repeatRunnable = object : Runnable {
@@ -126,6 +153,7 @@ class KeyboardView(context: Context) : View(context) {
     fun setLayout(newLayout: KeyboardLayout) {
         if (keyboardLayout === newLayout) return
         cancelTouch()
+        finishExternalTrim(fire = false)
         keyboardLayout = newLayout
         requestLayout()
         invalidate()
@@ -186,6 +214,8 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun placeKeys(viewWidth: Int) {
         placed.clear()
+        layoutHasTurnKeys = keyboardLayout.rows.any { row -> row.any { it.turnRoot != null } }
+        charArea = TrimTracker.Area(0f, 0f, 0f, 0f)
         if (viewWidth <= 0) return
         val rowHeight = rowHeightPx()
         val available = viewWidth - padding * 2
@@ -207,6 +237,14 @@ class KeyboardView(context: Context) : View(context) {
                 left += keyWidth
             }
             top += rowHeight
+        }
+        // Gaps between the character keys belong to the area as well.
+        val chars = placed.filter { !it.key.functional }
+        if (chars.isNotEmpty()) {
+            charArea = TrimTracker.Area(
+                chars.minOf { it.rect.left }, chars.minOf { it.rect.top },
+                chars.maxOf { it.rect.right }, chars.maxOf { it.rect.bottom },
+            )
         }
     }
 
@@ -232,10 +270,14 @@ class KeyboardView(context: Context) : View(context) {
         outlinePaint.strokeWidth = dp(1f)
         val touch = active
         val guide = flickPreviewEnabled
+        val trimKey = trimTarget()
         for (item in placed) {
             val key = item.key
             val rect = item.rect
-            val pressed = touch != null && touch.placed === item
+            // An armed trim flick will not fire the key it started on: drawn unpressed.
+            val pressed = touch != null && touch.placed === item && touch.trim?.armed != true
+            // Without the guide, the character key under an armed trim flick shows "っ".
+            val trimHere = !guide && item === trimKey
             val shiftOn = shifted && (key.action as? KeyAction.Function)?.key == FunctionKey.SHIFT
 
             // With the flick guide the pressed key stands for "no flick" and is
@@ -243,7 +285,7 @@ class KeyboardView(context: Context) : View(context) {
             val centerSelected = pressed && key.hasFlicks && (!guide || touch.direction == -1)
             // The enter key is the one accent-colored key, as on most keyboards.
             val isEnter = (key.action as? KeyAction.Function)?.key == FunctionKey.ENTER
-            val accented = centerSelected || shiftOn || (isEnter && !pressed)
+            val accented = centerSelected || shiftOn || (isEnter && !pressed) || trimHere
             keyPaint.color = when {
                 accented -> theme.accent
                 pressed -> theme.pressedKey
@@ -263,6 +305,7 @@ class KeyboardView(context: Context) : View(context) {
             } else if (pressed && !guide && touch.direction >= 0) {
                 key.flicks.getOrNull(touch.direction)?.let { label = it.label }
             }
+            if (trimHere) label = TurnTables.TRIM_OUTPUT
 
             labelPaint.color = if (accented) theme.onAccent else theme.text
             val base = rect.height() * if (key.functional || label.length > 1) 0.30f else 0.42f
@@ -280,6 +323,17 @@ class KeyboardView(context: Context) : View(context) {
             val turn = touch.turn
             if (turn != null) drawTurnGuide(canvas, touch, turn) else drawFlickPreview(canvas, touch)
         }
+        // Trim flick guide: a "っ" bubble over the character key under the finger.
+        if (guide && trimKey != null) {
+            val rect = trimKey.rect
+            drawTurnBubble(canvas, rect, TurnTables.TRIM_OUTPUT, true, rect.height())
+        }
+    }
+
+    /** The character key under an armed trim flick, or null. */
+    private fun trimTarget(): PlacedKey? {
+        val tracker = active?.trim?.takeIf { it.armed } ?: externalTrim?.tracker?.takeIf { it.armed } ?: return null
+        return findCharKey(tracker.x, tracker.y)
     }
 
     /**
@@ -476,9 +530,96 @@ class KeyboardView(context: Context) : View(context) {
         return best
     }
 
+    /** Nearest character (non-function) key, like [findKey]. */
+    private fun findCharKey(x: Float, y: Float): PlacedKey? {
+        var best: PlacedKey? = null
+        var bestDistance = Float.MAX_VALUE
+        for (item in placed) {
+            if (item.key.functional) continue
+            val r = item.rect
+            val dx = if (x < r.left) r.left - x else if (x > r.right) x - r.right else 0f
+            val dy = if (y < r.top) r.top - y else if (y > r.bottom) y - r.bottom else 0f
+            val distance = dx * dx + dy * dy
+            if (distance < bestDistance) {
+                bestDistance = distance
+                best = item
+            }
+        }
+        return best
+    }
+
+    // ---------------------------------------------------------------- trim flick
+
+    /** Trim flicks are recognized (design notes §12.2.1). */
+    override val trimAvailable: Boolean
+        get() = trimFlickEnabled && turnFlickEnabled && layoutHasTurnKeys && !charArea.isEmpty
+
+    private fun newTrimTracker(downX: Float, downY: Float) = TrimTracker(
+        charArea,
+        TrimTracker.Thresholds(flick = flickThreshold, depth = dp(TrimTracker.depthDp(flickThresholdDp))),
+        downX, downY,
+    )
+
+    /**
+     * Feeds the batched (historical) points first. [offsetX] / [offsetY] translate the
+     * event's coordinates into this view's. Returns true when the armed state changed.
+     */
+    private fun feedTrim(
+        tracker: TrimTracker, event: MotionEvent, index: Int, offsetX: Float = 0f, offsetY: Float = 0f,
+    ): Boolean {
+        val before = tracker.armed
+        for (h in 0 until event.historySize) {
+            tracker.move(event.getHistoricalX(index, h) + offsetX, event.getHistoricalY(index, h) + offsetY)
+        }
+        tracker.move(event.getX(index) + offsetX, event.getY(index) + offsetY)
+        // One tap of feedback when the trim becomes armed; none when it is released.
+        if (!before && tracker.armed && hapticEnabled) {
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        return before != tracker.armed
+    }
+
+    override fun startExternalTrim(source: View, pointerId: Int, x: Float, y: Float): Boolean {
+        if (!trimAvailable) return false
+        // A new finger commits whatever the previous finger was holding.
+        finishExternalTrim(fire = true)
+        releaseActive(fire = true)
+        source.getLocationInWindow(sourceLocation)
+        getLocationInWindow(ownLocation)
+        val offsetX = (sourceLocation[0] - ownLocation[0]).toFloat()
+        val offsetY = (sourceLocation[1] - ownLocation[1]).toFloat()
+        externalTrim = ExternalTrim(pointerId, offsetX, offsetY, newTrimTracker(x + offsetX, y + offsetY))
+        return true
+    }
+
+    override fun onExternalTrimEvent(event: MotionEvent) {
+        val trim = externalTrim ?: return
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val index = event.findPointerIndex(trim.pointerId)
+                if (index < 0) return
+                if (feedTrim(trim.tracker, event, index, trim.offsetX, trim.offsetY)) invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (event.getPointerId(event.actionIndex) == trim.pointerId) finishExternalTrim(fire = true)
+            }
+            MotionEvent.ACTION_CANCEL -> finishExternalTrim(fire = false)
+        }
+    }
+
+    /** Ends the candidate bar trim: an armed one types "っ", otherwise nothing happens. */
+    private fun finishExternalTrim(fire: Boolean) {
+        val trim = externalTrim ?: return
+        externalTrim = null
+        if (fire && trim.tracker.armed) fire(TurnTables.TRIM_ACTION)
+        invalidate()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                // A finger on the keyboard ends a trim flick coming from the candidate bar.
+                finishExternalTrim(fire = true)
                 // A new finger commits whatever the previous finger was holding.
                 releaseActive(fire = true)
                 val index = event.actionIndex
@@ -489,6 +630,11 @@ class KeyboardView(context: Context) : View(context) {
                     touch.turn = TurnEngine(turnRoot, turnThresholds()).also {
                         it.down(touch.downX, touch.downY, event.eventTime)
                     }
+                }
+                // Release-fired function keys can begin a trim flick; the repeat keys
+                // (⌫ ← →) fire on touch-down and are left exactly as they are.
+                if (trimAvailable && item.key.functional && !item.key.repeatable) {
+                    touch.trim = newTrimTracker(touch.downX, touch.downY)
                 }
                 active = touch
                 if (hapticEnabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -504,7 +650,17 @@ class KeyboardView(context: Context) : View(context) {
             MotionEvent.ACTION_MOVE -> {
                 val touch = active ?: return true
                 val index = event.findPointerIndex(touch.pointerId)
-                if (index < 0 || !touch.placed.key.hasFlicks) return true
+                if (index < 0) return true
+                val trim = touch.trim
+                if (trim != null) {
+                    // After a long press (the IME picker) the key is done; nothing to track.
+                    if (!touch.consumed && feedTrim(trim, event, index)) {
+                        if (trim.armed) timer.removeCallbacks(longPressRunnable)
+                        invalidate()
+                    }
+                    return true
+                }
+                if (!touch.placed.key.hasFlicks) return true
                 val turn = touch.turn
                 if (turn != null) {
                     moveTurn(event, index, touch, turn)
@@ -567,7 +723,10 @@ class KeyboardView(context: Context) : View(context) {
         timer.removeCallbacks(longPressRunnable)
         if (fire && !touch.consumed) {
             val turn = touch.turn
-            if (turn != null) {
+            if (touch.trim?.armed == true) {
+                // Released in the character area: "っ" instead of the function key.
+                fire(TurnTables.TRIM_ACTION)
+            } else if (turn != null) {
                 fire(turn.release(releaseTime).action)
             } else {
                 val key = touch.placed.key
@@ -587,6 +746,7 @@ class KeyboardView(context: Context) : View(context) {
 
     override fun onDetachedFromWindow() {
         cancelTouch()
+        finishExternalTrim(fire = false)
         super.onDetachedFromWindow()
     }
 
