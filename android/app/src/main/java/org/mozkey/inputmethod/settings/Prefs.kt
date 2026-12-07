@@ -46,6 +46,24 @@ class Prefs(context: Context) {
         get() = raw.getBoolean(KEY_FLICK_PREVIEW, true)
         set(value) = raw.edit().putBoolean(KEY_FLICK_PREVIEW, value).apply()
 
+    /**
+     * How far a finger has to move before a touch counts as a flick.
+     * [thresholdDp] is that distance; a larger value makes flicks harder to trigger.
+     */
+    enum class FlickSensitivity(val id: String, val thresholdDp: Float) {
+        LOW("low", 26f),
+        MEDIUM("medium", 18f),
+        HIGH("high", 12f);
+
+        companion object {
+            fun fromId(id: String?): FlickSensitivity = entries.firstOrNull { it.id == id } ?: MEDIUM
+        }
+    }
+
+    var flickSensitivity: FlickSensitivity
+        get() = FlickSensitivity.fromId(raw.getString(KEY_FLICK_SENSITIVITY, FlickSensitivity.MEDIUM.id))
+        set(value) = raw.edit().putString(KEY_FLICK_SENSITIVITY, value.id).apply()
+
     /** One of the Theme.ID_* values. */
     var keyboardTheme: String
         get() = raw.getString(KEY_KEYBOARD_THEME, DEFAULT_KEYBOARD_THEME) ?: DEFAULT_KEYBOARD_THEME
@@ -82,6 +100,7 @@ class Prefs(context: Context) {
         const val KEY_SHOW_IME_SWITCH_KEY = "show_ime_switch_key"
         const val KEY_KEYBOARD_HEIGHT = "keyboard_height_percent"
         const val KEY_FLICK_PREVIEW = "flick_preview"
+        const val KEY_FLICK_SENSITIVITY = "flick_sensitivity"
         const val KEY_KEYBOARD_THEME = "keyboard_theme"
         const val KEY_KEY_BORDERS = "key_borders"
         const val DEFAULT_KEYBOARD_THEME = "system"

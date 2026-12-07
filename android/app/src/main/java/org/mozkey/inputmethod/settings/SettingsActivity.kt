@@ -69,6 +69,7 @@ class SettingsActivity : Activity() {
                 ) { checked ->
                     prefs.kanaLayout = if (checked) Prefs.KanaLayout.QWERTY else Prefs.KanaLayout.FLICK
                 },
+                flickSensitivityBlock(),
                 ui.toggleRow(
                     getString(R.string.settings_live_conversion), getString(R.string.settings_live_conversion_note),
                     prefs.liveConversion,
@@ -265,6 +266,43 @@ class SettingsActivity : Activity() {
             addView(reset)
         }
         return ui.block(label, slider, resetRow)
+    }
+
+    /** Three-step slider (低 / 中 / 高) for how easily a touch turns into a flick. */
+    private fun flickSensitivityBlock(): View {
+        val levels = Prefs.FlickSensitivity.entries
+        val names = mapOf(
+            Prefs.FlickSensitivity.LOW to R.string.settings_flick_sensitivity_low,
+            Prefs.FlickSensitivity.MEDIUM to R.string.settings_flick_sensitivity_medium,
+            Prefs.FlickSensitivity.HIGH to R.string.settings_flick_sensitivity_high,
+        )
+        val label = ui.label("")
+        fun show(level: Prefs.FlickSensitivity) {
+            label.text = getString(R.string.settings_flick_sensitivity, getString(names.getValue(level)))
+        }
+        val slider = SeekBar(this).apply {
+            max = levels.size - 1
+            progress = levels.indexOf(prefs.flickSensitivity)
+            minimumHeight = ui.dp(48f)
+            ui.tint(this)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                    val level = levels[progress]
+                    show(level)
+                    if (fromUser) prefs.flickSensitivity = level
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) {}
+
+                override fun onStopTrackingTouch(seekBar: SeekBar) {}
+            })
+        }
+        show(prefs.flickSensitivity)
+        return ui.block(
+            label,
+            slider,
+            ui.label(getString(R.string.settings_flick_sensitivity_note), 14f, ui.secondary),
+        )
     }
 
     /** Numbers and flags only; never any typed text. */

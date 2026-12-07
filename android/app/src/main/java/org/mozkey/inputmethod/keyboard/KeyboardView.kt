@@ -34,6 +34,13 @@ class KeyboardView(context: Context) : View(context) {
     /** Shows the flick targets around a pressed flick key. */
     var flickPreviewEnabled = true
 
+    /** Distance a finger has to move before a touch becomes a flick, in dp. */
+    var flickThresholdDp = DEFAULT_FLICK_THRESHOLD_DP
+        set(value) {
+            field = value
+            flickThreshold = dp(value)
+        }
+
     /** Space above / below this view that the flick guide may draw into, in pixels. */
     var overflowTop = 0f
     var overflowBottom = 0f
@@ -64,7 +71,7 @@ class KeyboardView(context: Context) : View(context) {
     private val gap = dp(3f)
     private val padding = dp(4f)
     private val corner = dp(7f)
-    private val flickThreshold = dp(18f)
+    private var flickThreshold = dp(DEFAULT_FLICK_THRESHOLD_DP)
     private val previewRect = RectF()
 
     private val timer = Handler(Looper.getMainLooper())
@@ -406,5 +413,6 @@ class KeyboardView(context: Context) : View(context) {
         private const val REPEAT_START_MS = 400L
         private const val REPEAT_INTERVAL_MS = 55L
         private const val LONG_PRESS_MS = 500L
+        const val DEFAULT_FLICK_THRESHOLD_DP = 18f
     }
 }
