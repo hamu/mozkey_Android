@@ -83,4 +83,8 @@ dependencies {
     // Must match the protoc used by scripts/prepare_native.sh and Mozkey's
     // src/MODULE.bazel (protobuf 34.1).
     implementation("com.google.protobuf:protobuf-javalite:4.34.1")
+
+    // Host-side unit tests (src/test) of the plain-Kotlin keyboard logic. Only
+    // resolved by the test tasks, so assembleRelease does not depend on it.
+    testImplementation("junit:junit:4.13.2")
 }
