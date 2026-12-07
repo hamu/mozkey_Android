@@ -15,27 +15,54 @@ enum class TurnSlot { DAKUTEN, HANDAKUTEN }
  */
 enum class TurnPattern {
     /**
-     * アルテ「オリジナル型」(the design notes §11.1 / §11.2):
-     * dakuten  あ段 = up-right diagonal, い段 = left then down (SW corner),
+     * アルテ「オリジナル型」(the design notes §11.1 / §11.2 / §11.4 / §11.8):
+     * dakuten  あ段 = up-right diagonal, い段 = left then down-left (toward the SW corner),
      *          う段 = up then left (NW), え段 = right then down (SE), お段 = down then right (SE);
      * handakuten on the opposite side of the same bubble. Small kana use the dakuten corner.
+     * い段 拗音: ゃ = back right, ゅ = up, ょ = down (cells on the sides of the bubble);
+     * then "う" = left after ゅ (NW corner of its cell), down-left after ょ (SW corner).
      */
     ORIGINAL {
         override fun spot(first: Dir8?, slot: TurnSlot): TurnSpot? {
             val dakuten = slot == TurnSlot.DAKUTEN
             return when (first) {
                 null -> if (dakuten) TurnSpot(Dir8.NE, Dir8.NE) else TurnSpot(Dir8.NW, Dir8.NW)
-                Dir8.W -> if (dakuten) TurnSpot(Dir8.S, Dir8.SW) else TurnSpot(Dir8.N, Dir8.NW)
+                // Diagonal, so that the cells straight up / down stay free for ゅ / ょ (§13.2.1).
+                Dir8.W -> if (dakuten) TurnSpot(Dir8.SW, Dir8.SW) else TurnSpot(Dir8.NW, Dir8.NW)
                 Dir8.N -> if (dakuten) TurnSpot(Dir8.W, Dir8.NW) else TurnSpot(Dir8.E, Dir8.NE)
                 Dir8.E -> if (dakuten) TurnSpot(Dir8.S, Dir8.SE) else TurnSpot(Dir8.N, Dir8.NE)
                 Dir8.S -> if (dakuten) TurnSpot(Dir8.E, Dir8.SE) else TurnSpot(Dir8.W, Dir8.SW)
                 else -> null
             }
         }
+
+        override fun youonSpots(first: Dir8?): Map<Char, TurnSpot>? =
+            if (first != Dir8.W) null
+            else linkedMapOf(
+                'ゃ' to TurnSpot(Dir8.E, Dir8.E),
+                'ゅ' to TurnSpot(Dir8.N, Dir8.N),
+                'ょ' to TurnSpot(Dir8.S, Dir8.S),
+            )
+
+        override fun longVowelSpot(small: Char): Pair<TurnSpot, Sector>? = when (small) {
+            'ゅ' -> TurnSpot(Dir8.W, Dir8.NW) to Sector(157.5f, TurnEngine.LONG_VOWEL_HALF_DEG)
+            'ょ' -> TurnSpot(Dir8.SW, Dir8.SW) to Sector(202.5f, TurnEngine.LONG_VOWEL_HALF_DEG)
+            else -> null
+        }
     };
 
     /** The spot of [slot] after a first movement toward [first] (null = center), or null if none. */
     abstract fun spot(first: Dir8?, slot: TurnSlot): TurnSpot?
+
+    /**
+     * Small ゃ ゅ ょ after a first movement toward [first]: the move that selects each
+     * (turn) and the side of the frame its cell is drawn on (corner). Null where the
+     * first direction has no 拗音 (only the い段 has them).
+     */
+    abstract fun youonSpots(first: Dir8?): Map<Char, TurnSpot>?
+
+    /** "う" after the small kana [small]: the move, its guide corner and accepted sector; null if none (ゃ). */
+    abstract fun longVowelSpot(small: Char): Pair<TurnSpot, Sector>?
 }
 
 /**
@@ -49,7 +76,11 @@ enum class TurnPattern {
  *    (っ is left to the trim flick and ゎ is not offered).
  * [OVERRIDES] replaces the rule result for single kana.
  *
- * Later phases (拗音, 連母音, 外来音, 数字) add children below these nodes, or
+ * Phase 3 (拗音・拗長音, design notes §13): the い段 kana of [YOUON_BASES] and their
+ * voiced / semi-voiced forms get the cells ゃ ゅ ょ, and ゅ / ょ get "う" below them.
+ * The whole い段 subtree is judged with the cell rules ([TurnNode.cellMode]).
+ *
+ * Later phases (連母音, 外来音, 数字) add children below these nodes, or
  * orthogonal children next to the corner ones, in the same tree.
  */
 object TurnTables {
@@ -74,6 +105,15 @@ object TurnTables {
 
     /** Kana whose small form is a turn target. */
     private const val SMALL_TARGETS = "あいうえおやゆよ"
+
+    /**
+     * い段 kana that form 拗音 (design notes §13.4), listed rather than derived. Their
+     * voiced / semi-voiced forms (ぎ じ ぢ び ぴ) get the same 拗音 below them.
+     */
+    const val YOUON_BASES = "きしちにひみり"
+
+    /** What a 拗長音 adds after ゅ / ょ, and its guide mark. */
+    const val LONG_VOWEL = "う"
 
     /**
      * Exceptions to the rules, keyed by the plain kana. う has both a small form and a
@@ -123,13 +163,21 @@ object TurnTables {
         for (index in Key.LEFT..Key.DOWN) {
             val flick = flicks.getOrNull(index) ?: continue
             val dir = Dir8.ofFlick(index)
-            val children = turnChildren(labels[index + 1], dir, pattern)
+            val kana = labels[index + 1]
+            val youon = pattern.youonSpots(dir)
+            val children = if (youon == null) {
+                turnChildren(kana, dir, pattern)
+            } else {
+                cellChildren(kana, dir, youon, pattern)
+            }
             if (children.isNotEmpty()) hasTurns = true
             rootChildren[dir] = TurnNode(
                 output = flick.label,
                 action = flick.action,
                 guideAt = dir,
                 children = children,
+                // The い段 is judged with the cell rules (design notes §13.2).
+                cellMode = youon != null && children.isNotEmpty(),
             )
         }
         val centerTargets = turnChildren(labels[0], null, pattern)
@@ -158,6 +206,77 @@ object TurnTables {
                 mark = target.mark,
                 style = GuideStyle.CORNER_MARK,
                 guideAt = spot.corner,
+            )
+        }
+        return result
+    }
+
+    /**
+     * Children of an い段 kana (design notes §13.3 / §13.4), all judged with the cell
+     * rules: the corner targets as in [turnChildren], and for [YOUON_BASES] the
+     * cells ゃ ゅ ょ, also below the voiced / semi-voiced corner targets (ぎゃ, ぴょう).
+     */
+    private fun cellChildren(
+        kana: Char,
+        first: Dir8,
+        youon: Map<Char, TurnSpot>,
+        pattern: TurnPattern,
+    ): Map<Dir8, TurnNode> {
+        val hasYouon = kana in YOUON_BASES
+        val result = LinkedHashMap<Dir8, TurnNode>()
+        for (target in targetsOf(kana)) {
+            val spot = pattern.spot(first, target.slot) ?: continue
+            val codes = FlickCodes.encode(target.output) ?: continue
+            if (spot.turn in result) continue
+            val voiced = target.output.single() in FlickCodes.DAKUTEN_PAIRS ||
+                target.output.single() in FlickCodes.HANDAKUTEN_PAIRS
+            result[spot.turn] = TurnNode(
+                output = target.output,
+                action = KeyAction.MozcSequence(codes),
+                mark = target.mark,
+                style = GuideStyle.CORNER_MARK,
+                guideAt = spot.corner,
+                children = if (hasYouon && voiced) youonCells(target.output, youon, pattern) else emptyMap(),
+                cellMode = true,
+            )
+        }
+        if (hasYouon) {
+            for ((dir, cell) in youonCells(kana.toString(), youon, pattern)) {
+                if (dir !in result) result[dir] = cell // the tests check there are no collisions
+            }
+        }
+        return result
+    }
+
+    /** The cells [base] + ゃ/ゅ/ょ, each with its "う" where the small kana has a long form. */
+    private fun youonCells(base: String, youon: Map<Char, TurnSpot>, pattern: TurnPattern): Map<Dir8, TurnNode> {
+        val result = LinkedHashMap<Dir8, TurnNode>()
+        for ((small, spot) in youon) {
+            val output = base + small
+            val codes = FlickCodes.encode(output) ?: continue
+            val longChildren = LinkedHashMap<Dir8, TurnNode>()
+            pattern.longVowelSpot(small)?.let { (longSpot, sector) ->
+                val longOutput = output + LONG_VOWEL
+                FlickCodes.encode(longOutput)?.let { longCodes ->
+                    longChildren[longSpot.turn] = TurnNode(
+                        output = longOutput,
+                        action = KeyAction.MozcSequence(longCodes),
+                        mark = LONG_VOWEL,
+                        style = GuideStyle.CORNER_MARK,
+                        guideAt = longSpot.corner,
+                        cellMode = true,
+                        accept = sector,
+                    )
+                }
+            }
+            result[spot.turn] = TurnNode(
+                output = output,
+                action = KeyAction.MozcSequence(codes),
+                mark = small.toString(),
+                style = GuideStyle.CELL,
+                guideAt = spot.corner,
+                children = longChildren,
+                cellMode = true,
             )
         }
         return result
