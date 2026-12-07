@@ -100,6 +100,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     private val previewRect = RectF()
     private val turnBubble = RectF()
     private val turnAnchorRect = RectF()
+    private val guideCell = RectF()
+    private val guideParent = RectF()
     private val markOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     private val timer = Handler(Looper.getMainLooper())
@@ -419,12 +421,93 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             drawTurnBubble(canvas, rect, current.label, true, rect.height())
         }
 
-        val next = path.getOrNull(path.indexOf(anchorNode) + 1)
+        val anchorIndex = path.indexOf(anchorNode)
+        if (anchorNode.cellMode) {
+            drawCellGuide(canvas, turn, path, anchorIndex, rect.height())
+            return
+        }
+        val next = path.getOrNull(anchorIndex + 1)
         for (child in anchorNode.children.values) {
             if (child.style != GuideStyle.CORNER_MARK) continue
             val corner = child.guideAt ?: continue
-            drawCornerMark(canvas, turnAnchorRect, corner, child.mark, child === next)
+            drawCornerMark(canvas, turnAnchorRect, corner, child.mark, child === next, turnAnchorRect.height())
         }
+    }
+
+    /**
+     * The part of the turn guide below a cell-mode first direction (the い段, design
+     * notes §13.6): the nodes on the path after the frame ([turnAnchorRect]) are
+     * highlighted, and only the children of the current node are offered. Cells
+     * (ゃ ゅ ょ) sit on the sides of the frame; corner marks (゛ ゜ 小, "う") on the
+     * corners of the bubble or cell their parent is drawn as. Cells are drawn first
+     * so that marks stay on top. Siblings and the children of ancestors are not
+     * shown, so "う" after ょ and the ゛ of き are never on screen together.
+     */
+    private fun drawCellGuide(canvas: Canvas, turn: TurnEngine, path: List<TurnNode>, anchorIndex: Int, keyHeight: Float) {
+        val current = path.last()
+        // Pass 1: cells.
+        for (i in anchorIndex + 1 until path.size) {
+            val node = path[i]
+            if (node.style != GuideStyle.CELL) continue
+            val side = node.guideAt ?: continue
+            turnCellRect(turnAnchorRect, side, keyHeight, guideCell)
+            drawTurnBubble(canvas, guideCell, node.mark, true, keyHeight)
+        }
+        for (child in current.children.values) {
+            if (child.style != GuideStyle.CELL) continue
+            val side = child.guideAt ?: continue
+            turnCellRect(turnAnchorRect, side, keyHeight, guideCell)
+            drawTurnBubble(canvas, guideCell, child.mark, false, keyHeight, dimmed = turn.waitsForLock(child))
+        }
+        // Pass 2: corner marks, on the rectangle of their parent.
+        guideParent.set(turnAnchorRect)
+        for (i in anchorIndex + 1 until path.size) {
+            val node = path[i]
+            when (node.style) {
+                GuideStyle.CELL -> turnCellRect(turnAnchorRect, node.guideAt ?: continue, keyHeight, guideParent)
+                GuideStyle.CORNER_MARK -> {
+                    val corner = node.guideAt ?: continue
+                    drawCornerMark(canvas, guideParent, corner, node.mark, true, keyHeight)
+                }
+                GuideStyle.BUBBLE -> Unit
+            }
+        }
+        for (child in current.children.values) {
+            if (child.style != GuideStyle.CORNER_MARK) continue
+            val corner = child.guideAt ?: continue
+            drawCornerMark(canvas, guideParent, corner, child.mark, false, keyHeight)
+        }
+    }
+
+    /**
+     * A cell (ゃ ゅ ょ) just outside the [side] of the [frame]: 0.6 × the key height,
+     * centered on that side. Like the bubbles it shrinks (down to 0.45 ×) where there
+     * is not enough room above or below, then overlaps the frame; it never leaves
+     * the keyboard sideways.
+     */
+    private fun turnCellRect(frame: RectF, side: Dir8, keyHeight: Float, out: RectF) {
+        val size = keyHeight * 0.6f
+        val minimum = keyHeight * 0.45f
+        val cx = frame.centerX()
+        val cy = frame.centerY()
+        when (side) {
+            Dir8.E -> out.set(frame.right + gap, cy - size / 2f, frame.right + gap + size, cy + size / 2f)
+            Dir8.W -> out.set(frame.left - gap - size, cy - size / 2f, frame.left - gap, cy + size / 2f)
+            Dir8.N -> {
+                val room = frame.top - gap + overflowTop
+                val cell = size.coerceAtMost(room).coerceAtLeast(minimum)
+                val top = (frame.top - gap - cell).coerceAtLeast(-overflowTop)
+                out.set(cx - cell / 2f, top, cx + cell / 2f, top + cell)
+            }
+            else -> {
+                val room = height - frame.bottom - gap + overflowBottom
+                val cell = size.coerceAtMost(room).coerceAtLeast(minimum)
+                val top = (frame.bottom + gap).coerceAtMost(height + overflowBottom - cell)
+                out.set(cx - cell / 2f, top, cx + cell / 2f, top + cell)
+            }
+        }
+        if (out.left < 0f) out.offset(-out.left, 0f)
+        if (out.right > width) out.offset(width - out.right, 0f)
     }
 
     /** Where the turn guide puts the bubble of a first direction (same places as the flick guide). */
@@ -450,11 +533,27 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         if (out.right > width) out.offset(width - out.right, 0f)
     }
 
-    private fun drawTurnBubble(canvas: Canvas, r: RectF, label: String, selected: Boolean, keyHeight: Float) {
+    /** [dimmed]: drawn at 40% opacity (a target that cannot be selected yet, ゃ before the lock). */
+    private fun drawTurnBubble(
+        canvas: Canvas,
+        r: RectF,
+        label: String,
+        selected: Boolean,
+        keyHeight: Float,
+        dimmed: Boolean = false,
+    ) {
+        val alpha = if (dimmed) DIMMED_ALPHA else 255
         keyPaint.color = if (selected) theme.accent else theme.key
+        keyPaint.alpha = keyPaint.alpha * alpha / 255
         canvas.drawRoundRect(r, corner, corner, keyPaint)
-        if (!selected) canvas.drawRoundRect(r, corner, corner, outlinePaint)
+        if (!selected) {
+            val outlineAlpha = outlinePaint.alpha
+            outlinePaint.alpha = outlineAlpha * alpha / 255
+            canvas.drawRoundRect(r, corner, corner, outlinePaint)
+            outlinePaint.alpha = outlineAlpha
+        }
         labelPaint.color = if (selected) theme.onAccent else theme.text
+        labelPaint.alpha = labelPaint.alpha * alpha / 255
         val base = minOf(keyHeight * 0.42f, r.height() * 0.62f)
         labelPaint.textSize = base
         val maxWidth = r.width() - dp(6f)
@@ -468,10 +567,11 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      * A turn target mark biting into the [corner] of [r]. Where it would leave the
      * drawable area, or reach over the candidate bar from a key inside the keyboard
      * (top row), it is tucked inside the corner instead. Only the drawing moves;
-     * the gesture that reaches the target stays the same.
+     * the gesture that reaches the target stays the same. The size follows
+     * [keyHeight], so marks on small cells are as large as on bubbles.
      */
-    private fun drawCornerMark(canvas: Canvas, r: RectF, corner: Dir8, mark: String, selected: Boolean) {
-        val radius = r.height() * 0.35f / 2f
+    private fun drawCornerMark(canvas: Canvas, r: RectF, corner: Dir8, mark: String, selected: Boolean, keyHeight: Float) {
+        val radius = keyHeight * 0.35f / 2f
         val sx = sign(corner.dx)
         val sy = sign(corner.dy)
         val x0 = if (sx < 0) r.left else if (sx > 0) r.right else r.centerX()
@@ -699,6 +799,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     /** Feeds the batched (historical) points first, so fast turns are not missed. */
     private fun moveTurn(event: MotionEvent, index: Int, touch: ActiveTouch, turn: TurnEngine) {
         var changed = false
+        val wasLocked = turn.locked
         for (h in 0 until event.historySize) {
             changed = turn.move(
                 event.getHistoricalX(index, h), event.getHistoricalY(index, h), event.getHistoricalEventTime(h),
@@ -708,6 +809,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         if (changed) {
             touch.direction = if (turn.atRoot) -1 else TURN_OFF_CENTER
             if (!turn.atRoot) timer.removeCallbacks(longPressRunnable)
+            invalidate()
+        } else if (turn.locked != wasLocked) {
+            // The guide shows ゃ at full strength once it can be selected.
             invalidate()
         }
     }
@@ -758,5 +862,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
         /** [ActiveTouch.direction] of a turn flick touch that has left the center. */
         private const val TURN_OFF_CENTER = 4
+
+        /** Opacity (of 255) of a turn guide target that cannot be selected yet. */
+        private const val DIMMED_ALPHA = 102
     }
 }
