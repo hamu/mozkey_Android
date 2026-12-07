@@ -268,28 +268,33 @@ class SettingsActivity : Activity() {
         return ui.block(label, slider, resetRow)
     }
 
-    /** Three-step slider (低 / 中 / 高) for how easily a touch turns into a flick. */
+    /**
+     * Ten-step slider for how easily a touch turns into a flick. Further right is more
+     * sensitive, i.e. a shorter threshold, so the steps run from the largest dp value down.
+     */
     private fun flickSensitivityBlock(): View {
-        val levels = Prefs.FlickSensitivity.entries
-        val names = mapOf(
-            Prefs.FlickSensitivity.LOW to R.string.settings_flick_sensitivity_low,
-            Prefs.FlickSensitivity.MEDIUM to R.string.settings_flick_sensitivity_medium,
-            Prefs.FlickSensitivity.HIGH to R.string.settings_flick_sensitivity_high,
-        )
+        val thresholds = Prefs.FLICK_THRESHOLDS_DP.reversedArray()
         val label = ui.label("")
-        fun show(level: Prefs.FlickSensitivity) {
-            label.text = getString(R.string.settings_flick_sensitivity, getString(names.getValue(level)))
+        fun show(progress: Int) {
+            val dp = thresholds[progress]
+            val format = if (dp == Prefs.DEFAULT_FLICK_THRESHOLD_DP) {
+                R.string.settings_flick_sensitivity_default
+            } else {
+                R.string.settings_flick_sensitivity
+            }
+            label.text = getString(format, progress + 1, thresholds.size, dp)
         }
+        val initial = thresholds.indexOf(prefs.flickThresholdDp)
         val slider = SeekBar(this).apply {
-            max = levels.size - 1
-            progress = levels.indexOf(prefs.flickSensitivity)
+            max = thresholds.size - 1
+            progress = initial
             minimumHeight = ui.dp(48f)
             ui.tint(this)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                    val level = levels[progress]
-                    show(level)
-                    if (fromUser) prefs.flickSensitivity = level
+                    show(progress)
+                    // Applied while dragging, so an open keyboard picks it up right away.
+                    if (fromUser) prefs.flickThresholdDp = thresholds[progress]
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar) {}
@@ -297,7 +302,7 @@ class SettingsActivity : Activity() {
                 override fun onStopTrackingTouch(seekBar: SeekBar) {}
             })
         }
-        show(prefs.flickSensitivity)
+        show(initial)
         return ui.block(
             label,
             slider,

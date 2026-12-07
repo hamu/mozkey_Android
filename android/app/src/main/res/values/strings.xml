@@ -71,11 +71,9 @@
     <string name="settings_keyboard_height_reset">標準に戻す</string>
 
     <string name="settings_flick_preview">フリック中に上下左右の文字を表示する</string>
-    <string name="settings_flick_sensitivity">フリック感度: %1$s</string>
-    <string name="settings_flick_sensitivity_low">低</string>
-    <string name="settings_flick_sensitivity_medium">中（標準）</string>
-    <string name="settings_flick_sensitivity_high">高</string>
-    <string name="settings_flick_sensitivity_note">高いほど短い指の移動でフリックと判定します。タップがフリックになってしまう場合は低くしてください。</string>
+    <string name="settings_flick_sensitivity">フリック感度: %1$d / %2$d（%3$d dp）</string>
+    <string name="settings_flick_sensitivity_default">フリック感度: %1$d / %2$d（%3$d dp・標準）</string>
+    <string name="settings_flick_sensitivity_note">右ほど短い指の移動でフリックと判定します（dp はフリックと判定するまでの移動距離）。タップがフリックになってしまう場合は左へ、フリックが効きにくい場合は右へ動かしてください。両端に近い設定では誤判定が増えることがあります。</string>
 
     <string name="settings_diagnostics">診断</string>
     <string name="settings_diagnostics_refresh">診断情報を更新</string>

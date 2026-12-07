@@ -47,22 +47,16 @@ class Prefs(context: Context) {
         set(value) = raw.edit().putBoolean(KEY_FLICK_PREVIEW, value).apply()
 
     /**
-     * How far a finger has to move before a touch counts as a flick.
-     * [thresholdDp] is that distance; a larger value makes flicks harder to trigger.
+     * How far a finger has to move before a touch counts as a flick, in dp.
+     * A larger value makes flicks harder to trigger. Always one of [FLICK_THRESHOLDS_DP].
      */
-    enum class FlickSensitivity(val id: String, val thresholdDp: Float) {
-        LOW("low", 26f),
-        MEDIUM("medium", 18f),
-        HIGH("high", 12f);
-
-        companion object {
-            fun fromId(id: String?): FlickSensitivity = entries.firstOrNull { it.id == id } ?: MEDIUM
-        }
-    }
-
-    var flickSensitivity: FlickSensitivity
-        get() = FlickSensitivity.fromId(raw.getString(KEY_FLICK_SENSITIVITY, FlickSensitivity.MEDIUM.id))
-        set(value) = raw.edit().putString(KEY_FLICK_SENSITIVITY, value.id).apply()
+    var flickThresholdDp: Int
+        // An earlier unreleased build stored a String here; treat anything unreadable as the default.
+        get() = nearestFlickThreshold(
+            runCatching { raw.getInt(KEY_FLICK_SENSITIVITY, DEFAULT_FLICK_THRESHOLD_DP) }
+                .getOrDefault(DEFAULT_FLICK_THRESHOLD_DP),
+        )
+        set(value) = raw.edit().putInt(KEY_FLICK_SENSITIVITY, nearestFlickThreshold(value)).apply()
 
     /** One of the Theme.ID_* values. */
     var keyboardTheme: String
@@ -108,5 +102,16 @@ class Prefs(context: Context) {
         const val DEFAULT_KEYBOARD_HEIGHT_PERCENT = 100
         const val MIN_KEYBOARD_HEIGHT_PERCENT = 70
         const val MAX_KEYBOARD_HEIGHT_PERCENT = 150
+
+        /**
+         * Selectable flick thresholds in dp, smallest (most sensitive) first. Steps grow with the
+         * distance so each one feels like a similar change. Below ~8 dp ordinary finger jitter
+         * on a tap may already count as a flick; near 40 dp a flick needs over half a key width.
+         */
+        val FLICK_THRESHOLDS_DP = intArrayOf(6, 8, 10, 12, 15, 18, 22, 27, 33, 40)
+        const val DEFAULT_FLICK_THRESHOLD_DP = 18
+
+        fun nearestFlickThreshold(dp: Int): Int =
+            FLICK_THRESHOLDS_DP.minBy { kotlin.math.abs(it - dp) }
     }
 }

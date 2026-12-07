@@ -163,7 +163,7 @@ class MozkeyInputMethodService :
         keyboard.hapticEnabled = prefs.haptic
         keyboard.heightScale = prefs.keyboardHeightPercent / 100f
         keyboard.flickPreviewEnabled = prefs.flickPreview
-        keyboard.flickThresholdDp = prefs.flickSensitivity.thresholdDp
+        keyboard.flickThresholdDp = prefs.flickThresholdDp.toFloat()
         keyboard.overflowTop = barHeight.toFloat()
         root.addView(
             keyboard,
@@ -333,7 +333,7 @@ class MozkeyInputMethodService :
             Prefs.KEY_KEYBOARD_THEME, Prefs.KEY_KEY_BORDERS -> setInputView(onCreateInputView())
             Prefs.KEY_FLICK_PREVIEW -> keyboardView?.flickPreviewEnabled = prefs.flickPreview
             Prefs.KEY_FLICK_SENSITIVITY ->
-                keyboardView?.flickThresholdDp = prefs.flickSensitivity.thresholdDp
+                keyboardView?.flickThresholdDp = prefs.flickThresholdDp.toFloat()
             Prefs.KEY_SHOW_IME_SWITCH_KEY -> updateKeyboard()
             Prefs.KEY_KEYBOARD_HEIGHT -> keyboardView?.heightScale = prefs.keyboardHeightPercent / 100f
             Prefs.KEY_ZENZ, Prefs.KEY_LIVE_CONVERSION -> {
