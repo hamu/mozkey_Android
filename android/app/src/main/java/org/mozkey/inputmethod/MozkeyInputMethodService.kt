@@ -349,6 +349,9 @@ class MozkeyInputMethodService :
     override fun onKey(action: KeyAction) {
         when (action) {
             is KeyAction.MozcChar -> sendMozcKey(MozcMessages.charKey(action.code), isCharacter = true)
+            // Turn flick outputs: each code goes through Mozc in order, exactly as if typed.
+            is KeyAction.MozcSequence ->
+                for (code in action.codes) sendMozcKey(MozcMessages.charKey(code), isCharacter = true)
             is KeyAction.Text -> commitDirect(action.text)
             is KeyAction.Function -> onFunctionKey(action.key)
         }

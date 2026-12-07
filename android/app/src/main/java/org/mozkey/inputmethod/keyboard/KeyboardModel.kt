@@ -15,10 +15,77 @@ sealed class KeyAction {
     data class Text(val text: String) : KeyAction()
 
     data class Function(val key: FunctionKey) : KeyAction()
+
+    /**
+     * Several key codes sent to Mozc one after another, each as if typed alone
+     * (turn flick outputs such as "が" = か + 濁点). Never use [Text] for kana:
+     * it commits the composition instead of extending it.
+     */
+    class MozcSequence(val codes: IntArray) : KeyAction() {
+        override fun equals(other: Any?): Boolean = other is MozcSequence && codes.contentEquals(other.codes)
+        override fun hashCode(): Int = codes.contentHashCode()
+        override fun toString(): String = "MozcSequence(${codes.joinToString { it.toChar().toString() }})"
+    }
 }
 
 /** One flick target of a key. */
 class Flick(val label: String, val action: KeyAction)
+
+/**
+ * The eight absolute directions used by the turn flick. [angle] is in degrees,
+ * counterclockwise from east with y pointing up (screen y is flipped).
+ */
+enum class Dir8(val angle: Float) {
+    E(0f), NE(45f), N(90f), NW(135f), W(180f), SW(225f), S(270f), SE(315f);
+
+    val isDiagonal: Boolean get() = ordinal % 2 == 1
+
+    /** Unit vector in screen coordinates (y down). */
+    val dx: Float get() = UNIT[ordinal * 2]
+    val dy: Float get() = UNIT[ordinal * 2 + 1]
+
+    companion object {
+        private const val D = 0.70710677f
+        private val UNIT = floatArrayOf(1f, 0f, D, -D, 0f, -1f, -D, -D, -1f, 0f, -D, D, 0f, 1f, D, D)
+
+        /** The direction of a [Key.LEFT]..[Key.DOWN] flick. */
+        fun ofFlick(index: Int): Dir8 = when (index) {
+            Key.LEFT -> W
+            Key.UP -> N
+            Key.RIGHT -> E
+            else -> S
+        }
+    }
+}
+
+/** How a turn target is shown in the guide. */
+enum class GuideStyle {
+    /** A key-sized bubble beside its parent (the plain flick targets). */
+    BUBBLE,
+
+    /** A small mark ("゛" "゜" "小") on a corner of its parent's bubble. */
+    CORNER_MARK,
+}
+
+/**
+ * One node of a key's turn flick tree. The root is the key itself (tap); its
+ * children are the plain flick targets, and deeper nodes are reached by turning.
+ * [children] are keyed by the direction the finger has to move to reach them.
+ */
+class TurnNode(
+    /** Kana entered on release ("" when the node does not stand for kana). */
+    val output: String,
+    /** Sent on release. */
+    val action: KeyAction,
+    /** Shown in the guide when this node is selected, and on the key without the guide. */
+    val label: String = output,
+    /** Short glyph for [GuideStyle.CORNER_MARK] targets. */
+    val mark: String = label,
+    val style: GuideStyle = GuideStyle.BUBBLE,
+    /** Where the guide draws this node relative to its parent (side or corner). */
+    val guideAt: Dir8? = null,
+    val children: Map<Dir8, TurnNode> = emptyMap(),
+)
 
 class Key(
     val label: String,
@@ -30,6 +97,11 @@ class Key(
     val functional: Boolean = false,
     /** Fires on touch down and repeats while held. */
     val repeatable: Boolean = false,
+    /**
+     * Turn flick tree (root = tap), used only while the turn flick style is on.
+     * Null for keys without turn targets; such keys always behave as plain flick keys.
+     */
+    val turnRoot: TurnNode? = null,
 ) {
     val hasFlicks: Boolean get() = flicks.any { it != null }
 
@@ -83,8 +155,12 @@ object KeyboardLayouts {
             if (labels[i] == ' ') null
             else Flick(labels[i].toString(), KeyAction.MozcChar(codes[i].code))
         }
-        return Key(labels[0].toString(), KeyAction.MozcChar(codes[0].code), flicks)
+        val action = KeyAction.MozcChar(codes[0].code)
+        return Key(labels[0].toString(), action, flicks, turnRoot = TurnTables.build(labels, action, flicks))
     }
+
+    /** A 12-key kana key, with its key codes looked up in [FlickCodes.KANA_KEYS]. */
+    private fun kana(labels: String): Key = flick(labels, FlickCodes.KANA_KEYS.getValue(labels))
 
     const val LABEL_BACKSPACE = "⌫"
     const val LABEL_ENTER = "⏎"
@@ -98,30 +174,30 @@ object KeyboardLayouts {
         rows = listOf(
             listOf(
                 switchKeySlot(showSwitchKey),
-                flick("あいうえお", "1_;:@"),
-                flick("かきくけこ", "2abc|"),
-                flick("さしすせそ", "3def~"),
+                kana("あいうえお"),
+                kana("かきくけこ"),
+                kana("さしすせそ"),
                 fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, repeatable = true),
             ),
             listOf(
                 fn("←", FunctionKey.LEFT, repeatable = true),
-                flick("たちつてと", "4ghi$"),
-                flick("なにぬねの", "5jkl%"),
-                flick("はひふへほ", "6mno&"),
+                kana("たちつてと"),
+                kana("なにぬねの"),
+                kana("はひふへほ"),
                 fn("→", FunctionKey.RIGHT, repeatable = true),
             ),
             listOf(
                 fn("記号", FunctionKey.MODE_SYMBOL),
-                flick("まみむめも", "7pqrs"),
-                flick("や(ゆ)よ", "8tuv^"),
-                flick("らりるれろ", "9wxyz"),
+                kana("まみむめも"),
+                kana("や(ゆ)よ"),
+                kana("らりるれろ"),
                 fn(LABEL_SPACE, FunctionKey.SPACE),
             ),
             listOf(
                 fn("ABC", FunctionKey.MODE_ALPHABET),
                 Key("小゛゜", KeyAction.MozcChar('*'.code)),
-                flick("わをんー〜", "0+/-<"),
-                flick("、。？！…", "#,?!>"),
+                kana("わをんー〜"),
+                kana("、。？！…"),
                 fn(LABEL_ENTER, FunctionKey.ENTER),
             ),
         ),

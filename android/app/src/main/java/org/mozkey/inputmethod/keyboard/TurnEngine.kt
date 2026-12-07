@@ -1,0 +1,247 @@
+package org.mozkey.inputmethod.keyboard
+
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+
+/**
+ * Turn flick recognizer for one touch on one key: splits the finger's path into
+ * segments (first direction → turn → second direction → …) and walks the key's
+ * [TurnNode] tree accordingly. Plain Kotlin without Android types, so it can be
+ * unit tested with synthetic paths; the view feeds it every touch point
+ * (historical points included) in pixels with their event times.
+ *
+ * Rules (design notes §3):
+ *  - First segment: like the plain flick, decided by the offset from the touch-down
+ *    point (box of [Thresholds.flick]), four 90° sectors; a root with diagonal
+ *    children (あ段 targets such as が) also gets ±[DIAGONAL_HALF_DEG] diagonal sectors.
+ *    The first segment may be re-aimed, and moving back near the touch-down point
+ *    selects the tap again, until a turn happens.
+ *  - Each segment keeps a pivot: its farthest point along the segment direction,
+ *    advanced only while the finger keeps within [BEND_DEG] of that direction.
+ *  - Turn: the offset from the pivot is at least [Thresholds.turn] long, bends at
+ *    least [BEND_DEG] away from the segment direction and lies within [SNAP_DEG] of
+ *    one of the current node's children (only existing targets are candidates).
+ *  - Cooldown: after a turn the new segment must advance [COOLDOWN_FACTOR] ×
+ *    [Thresholds.turn] before it can turn again.
+ *  - Undo: moving back nearly opposite ([REVERSE_DEG]) the segment direction by
+ *    [Thresholds.turn] returns to the parent node (one level per move back).
+ *  - Release: turns and undos decided in the last [RELEASE_IGNORE_MS] before the
+ *    finger lifts are rolled back, so a slip while lifting does not change the kana.
+ *    The first direction is not rolled back, so very fast flicks still count.
+ */
+class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Thresholds) {
+
+    /** Distances in pixels. */
+    class Thresholds(val flick: Float, val turn: Float, val noise: Float)
+
+    /** One segment of the path. Immutable, so a copy of the stack is a snapshot. */
+    private class Segment(
+        val node: TurnNode,
+        /** Direction of this segment; null for the root (no movement yet). */
+        val dir: Dir8?,
+        val pivotX: Float,
+        val pivotY: Float,
+        /** Where the segment began (the point where its turn was recognized). */
+        val startX: Float,
+        val startY: Float,
+        /** True until the segment has advanced far enough to allow the next turn. */
+        val cooling: Boolean,
+    )
+
+    /** A turn or undo, with the state just before it (for the release rollback). */
+    private class Event(val time: Long, val before: List<Segment>)
+
+    private val stack = ArrayList<Segment>()
+    private val events = ArrayList<Event>()
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+
+    /** The node that would be entered if the finger lifted now. */
+    val node: TurnNode get() = stack.lastOrNull()?.node ?: root
+
+    /** Number of segments so far: 0 = tap, 1 = plain flick, 2+ = after turns. */
+    val depth: Int get() = (stack.size - 1).coerceAtLeast(0)
+
+    val atRoot: Boolean get() = depth == 0
+
+    /** Nodes from the root to the current one. */
+    fun path(): List<TurnNode> = if (stack.isEmpty()) listOf(root) else stack.map { it.node }
+
+    fun down(x: Float, y: Float, time: Long) {
+        stack.clear()
+        events.clear()
+        stack.add(Segment(root, null, x, y, x, y, cooling = false))
+        downX = x
+        downY = y
+        lastX = x
+        lastY = y
+    }
+
+    /** Feeds one touch point. Returns true when the selected node changed. */
+    fun move(x: Float, y: Float, time: Long): Boolean {
+        if (stack.isEmpty()) return false
+        // Ignore finger tremor.
+        if (hypot(x - lastX, y - lastY) < thresholds.noise) return false
+        lastX = x
+        lastY = y
+        val before = node
+        step(x, y, time)
+        return node !== before
+    }
+
+    /**
+     * The node to enter when the finger lifts at [time]. With a null [time] (the touch
+     * is committed because another finger landed) nothing is rolled back.
+     */
+    fun release(time: Long?): TurnNode {
+        if (time != null) {
+            val limit = time - RELEASE_IGNORE_MS
+            while (events.isNotEmpty() && events.last().time > limit) {
+                val event = events.removeAt(events.lastIndex)
+                stack.clear()
+                stack.addAll(event.before)
+            }
+        }
+        return node
+    }
+
+    private fun step(x: Float, y: Float, time: Long) {
+        val t = thresholds
+        val dx = x - downX
+        val dy = y - downY
+
+        // Before any turn, coming back near the touch-down point means the tap,
+        // exactly as with plain flicks.
+        if (depth <= 1 && abs(dx) < t.flick && abs(dy) < t.flick) {
+            while (stack.size > 1) stack.removeAt(stack.lastIndex)
+            return
+        }
+
+        if (depth == 0) {
+            val dir = classifyFirst(dx, dy)
+            // A direction without a target stays on the tap, as with plain flicks.
+            val child = root.children[dir] ?: return
+            stack.add(Segment(child, dir, x, y, x, y, cooling = false))
+            return
+        }
+
+        var seg = stack.last()
+        val dir = seg.dir ?: return
+
+        // 1. Advance the pivot while the finger keeps going the segment's way.
+        val wx = x - seg.pivotX
+        val wy = y - seg.pivotY
+        if (wx * dir.dx + wy * dir.dy > 0f && angleBetween(wx, wy, dir) < BEND_DEG) {
+            val advanced = (x - seg.startX) * dir.dx + (y - seg.startY) * dir.dy
+            val cooling = seg.cooling && advanced < t.turn * COOLDOWN_FACTOR
+            seg = Segment(seg.node, dir, x, y, seg.startX, seg.startY, cooling)
+            stack[stack.lastIndex] = seg
+        }
+
+        // 2. Turn or undo, judged on the offset from the pivot.
+        val vx = x - seg.pivotX
+        val vy = y - seg.pivotY
+        if (hypot(vx, vy) >= t.turn) {
+            val bend = angleBetween(vx, vy, dir)
+            if (bend >= REVERSE_DEG && depth >= 2) {
+                record(time)
+                stack.removeAt(stack.lastIndex)
+                val parent = stack.last()
+                stack[stack.lastIndex] = Segment(parent.node, parent.dir, x, y, x, y, cooling = false)
+                return
+            }
+            if (bend >= BEND_DEG && !seg.cooling) {
+                val target = snap(seg.node, vx, vy)
+                if (target != null) {
+                    record(time)
+                    stack.add(Segment(seg.node.children.getValue(target), target, x, y, x, y, cooling = true))
+                    return
+                }
+            }
+        }
+
+        // 3. Until a turn, the first segment may be re-aimed (as plain flicks may),
+        //    once the finger is farther out than the pivot in another sector.
+        if (depth == 1) {
+            val newDir = classifyFirst(dx, dy)
+            if (newDir != dir && hypot(dx, dy) > hypot(seg.pivotX - downX, seg.pivotY - downY)) {
+                val child = root.children[newDir]
+                if (child == null) stack.removeAt(1) else stack[1] = Segment(child, newDir, x, y, x, y, cooling = false)
+            }
+        }
+    }
+
+    private fun record(time: Long) {
+        events.add(Event(time, ArrayList(stack)))
+    }
+
+    /** First-segment direction of an offset from the touch-down point (outside the tap box). */
+    private fun classifyFirst(dx: Float, dy: Float): Dir8 {
+        val angle = angleOf(dx, dy)
+        for (dir in root.children.keys) {
+            if (dir.isDiagonal && angleDiff(angle, dir.angle) <= DIAGONAL_HALF_DEG) return dir
+        }
+        // Same rule as the plain flick (ties go horizontal).
+        return if (abs(dx) >= abs(dy)) {
+            if (dx < 0) Dir8.W else Dir8.E
+        } else {
+            if (dy < 0) Dir8.N else Dir8.S
+        }
+    }
+
+    /** The child of [node] closest to the direction of (vx, vy), if within [SNAP_DEG]. */
+    private fun snap(node: TurnNode, vx: Float, vy: Float): Dir8? {
+        val angle = angleOf(vx, vy)
+        val best = node.children.keys.minByOrNull { angleDiff(angle, it.angle) } ?: return null
+        return if (angleDiff(angle, best.angle) <= SNAP_DEG) best else null
+    }
+
+    companion object {
+        /** Turn distance = this × flick threshold (then clamped). The one knob for turn sensitivity. */
+        const val TURN_FACTOR = 0.8f
+        const val MIN_TURN_DP = 12f
+        const val MAX_TURN_DP = 28f
+
+        /** Smaller direction changes are wobble within a segment. */
+        const val BEND_DEG = 45f
+
+        /** How far a turn may miss a target's direction and still reach it. */
+        const val SNAP_DEG = 40f
+
+        /** Moving back at least this far from the segment direction undoes the last turn. */
+        const val REVERSE_DEG = 150f
+
+        /** Half width of the diagonal first-segment sectors (only where the root has a diagonal target). */
+        const val DIAGONAL_HALF_DEG = 15f
+
+        /** Share of the turn distance a new segment must advance before the next turn. */
+        const val COOLDOWN_FACTOR = 0.5f
+
+        /** Turns decided this shortly before the finger lifts are ignored. */
+        const val RELEASE_IGNORE_MS = 40L
+
+        /** Movements shorter than this are tremor, in dp. */
+        const val NOISE_DP = 1.5f
+
+        /** Turn distance in dp for a flick threshold in dp: clamp(0.8 × flick, 12, 28). */
+        fun turnThresholdDp(flickThresholdDp: Float): Float =
+            (TURN_FACTOR * flickThresholdDp).coerceIn(MIN_TURN_DP, MAX_TURN_DP)
+
+        /** Angle of a screen-space vector in degrees, counterclockwise from east, in [0, 360). */
+        fun angleOf(dx: Float, dy: Float): Float {
+            val degrees = Math.toDegrees(atan2(-dy, dx).toDouble()).toFloat()
+            return if (degrees < 0f) degrees + 360f else degrees
+        }
+
+        /** Unsigned difference of two angles in degrees, in [0, 180]. */
+        fun angleDiff(a: Float, b: Float): Float {
+            val d = abs(a - b) % 360f
+            return if (d > 180f) 360f - d else d
+        }
+
+        private fun angleBetween(vx: Float, vy: Float, dir: Dir8): Float = angleDiff(angleOf(vx, vy), dir.angle)
+    }
+}
