@@ -61,6 +61,17 @@ object TurnTables {
     const val MARK_HANDAKUTEN = "゜"
     const val MARK_SMALL = "小"
 
+    /** What a trim flick types (design notes §12.5). */
+    const val TRIM_OUTPUT = "っ"
+
+    /**
+     * The trim flick action: "っ" as key codes (`h` + `` ` ``), so it goes through
+     * Mozc like a typed kana and does not commit the text being composed.
+     */
+    val TRIM_ACTION: KeyAction = KeyAction.MozcSequence(
+        checkNotNull(FlickCodes.encode(TRIM_OUTPUT)) { "no key codes for $TRIM_OUTPUT" }
+    )
+
     /** Kana whose small form is a turn target. */
     private const val SMALL_TARGETS = "あいうえおやゆよ"
 
