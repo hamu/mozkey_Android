@@ -29,6 +29,12 @@ import kotlin.math.hypot
  *  - Release: turns and undos decided in the last [RELEASE_IGNORE_MS] before the
  *    finger lifts are rolled back, so a slip while lifting does not change the kana.
  *    The first direction is not rolled back, so very fast flicks still count.
+ *
+ * Nodes with [TurnNode.cellMode] (the い段 and below, design notes §13.2) use
+ * [stepCell] instead, which tells corners from cells 45° apart: bends are measured
+ * from the actual heading of the segment, children are picked by direction from the
+ * pivot, the reverse child (ゃ) needs a lock, and moving back to where the turn
+ * happened returns to the parent. All other nodes keep the rules above unchanged.
  */
 class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Thresholds) {
 
@@ -47,6 +53,13 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         val startY: Float,
         /** True until the segment has advanced far enough to allow the next turn. */
         val cooling: Boolean,
+        /**
+         * Cell rules only: the parent's pivot when this segment was turned into (where
+         * the turn happened). NaN where unused; first segments measure from the
+         * touch-down point instead.
+         */
+        val originX: Float = Float.NaN,
+        val originY: Float = Float.NaN,
     )
 
     /** A turn or undo, with the state just before it (for the release rollback). */
@@ -67,12 +80,33 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
 
     val atRoot: Boolean get() = depth == 0
 
+    /**
+     * Cell rules: the first segment went out far enough ([Thresholds.flick] +
+     * [LOCK_TURNS] × [Thresholds.turn]) on a node with a reverse child (ゃ), so moving
+     * back selects that child instead of the tap. Set once per touch, never cleared.
+     */
+    var locked: Boolean = false
+        private set
+
     /** Nodes from the root to the current one. */
     fun path(): List<TurnNode> = if (stack.isEmpty()) listOf(root) else stack.map { it.node }
+
+    /**
+     * True when [child] of the current node cannot be selected yet because it waits
+     * for the lock (the guide shows it faded).
+     */
+    fun waitsForLock(child: TurnNode): Boolean {
+        if (locked || depth != 1) return false
+        val seg = stack.last()
+        val dir = seg.dir ?: return false
+        if (!seg.node.cellMode) return false
+        return seg.node.children.any { (d, c) -> c === child && isReverse(d, dir) }
+    }
 
     fun down(x: Float, y: Float, time: Long) {
         stack.clear()
         events.clear()
+        locked = false
         stack.add(Segment(root, null, x, y, x, y, cooling = false))
         downX = x
         downY = y
@@ -88,7 +122,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         lastX = x
         lastY = y
         val before = node
-        step(x, y, time)
+        if (depth >= 1 && stack.last().node.cellMode) stepCell(x, y, time) else step(x, y, time)
         return node !== before
     }
 
@@ -174,6 +208,140 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         }
     }
 
+    /**
+     * The cell rules (design notes §13.2.3) for a segment whose node has
+     * [TurnNode.cellMode]. Checked in this order, the first that applies wins:
+     *  1. first segment, not locked: back near the touch-down point = tap,
+     *  2. advance the pivot (within [CELL_BEND_DEG] of the heading and [BEND_DEG] of
+     *     the segment direction),
+     *  3. first segment: lock once the pivot is far enough out (only with a reverse child),
+     *  4. deeper segments: back within [BACK_FACTOR] × turn of where the turn happened
+     *     = parent,
+     *  5. select a child: the offset from the pivot is at least the turn distance,
+     *     bends at least [CELL_BEND_DEG] from the heading and lies in the child's
+     *     sector (the reverse child only once locked),
+     *  6. deeper segments: moving back nearly opposite = parent (as the plain rules),
+     *  7. first segment, not locked: re-aim the first direction (as the plain rules).
+     */
+    private fun stepCell(x: Float, y: Float, time: Long) {
+        val t = thresholds
+        val dx = x - downX
+        val dy = y - downY
+        val first = depth == 1
+        var seg = stack.last()
+        val dir = seg.dir ?: return
+
+        // 1. Tap, as with plain flicks, until locked.
+        if (first && !locked && abs(dx) < t.flick && abs(dy) < t.flick) {
+            while (stack.size > 1) stack.removeAt(stack.lastIndex)
+            return
+        }
+
+        // 2. Advance the pivot while the finger keeps going the way it has been going.
+        val ox = if (first) downX else seg.originX
+        val oy = if (first) downY else seg.originY
+        val wx = x - seg.pivotX
+        val wy = y - seg.pivotY
+        if (wx * dir.dx + wy * dir.dy > 0f && angleBetween(wx, wy, dir) < BEND_DEG &&
+            angleDiff(angleOf(wx, wy), heading(seg, ox, oy)) < CELL_BEND_DEG
+        ) {
+            val advanced = (x - seg.startX) * dir.dx + (y - seg.startY) * dir.dy
+            val cooling = seg.cooling && advanced < t.turn * COOLDOWN_FACTOR
+            seg = Segment(seg.node, dir, x, y, seg.startX, seg.startY, cooling, seg.originX, seg.originY)
+            stack[stack.lastIndex] = seg
+        }
+
+        // 3. Lock: from here on moving back means the reverse child, not the tap.
+        if (first && !locked && hasReverseChild(seg.node, dir) &&
+            hypot(seg.pivotX - downX, seg.pivotY - downY) >= t.flick + LOCK_TURNS * t.turn
+        ) {
+            locked = true
+        }
+
+        // 4. Back to the parent by returning to where the turn happened.
+        if (!first && hypot(x - ox, y - oy) < BACK_FACTOR * t.turn) {
+            popToParent(x, y, time)
+            return
+        }
+
+        // 5. Select a child, judged on the offset from the pivot.
+        val vx = x - seg.pivotX
+        val vy = y - seg.pivotY
+        if (hypot(vx, vy) >= t.turn) {
+            val h = heading(seg, ox, oy)
+            if (angleDiff(angleOf(vx, vy), h) >= CELL_BEND_DEG && !seg.cooling) {
+                val target = pickCell(seg.node, dir, vx, vy, allowReverse = !first || locked)
+                if (target != null) {
+                    record(time)
+                    stack.add(
+                        Segment(
+                            seg.node.children.getValue(target), target, x, y, x, y, cooling = true,
+                            originX = seg.pivotX, originY = seg.pivotY,
+                        )
+                    )
+                    return
+                }
+            }
+            // 6. Undo by moving back nearly opposite, as with the plain rules.
+            if (!first && angleBetween(vx, vy, dir) >= REVERSE_DEG) {
+                popToParent(x, y, time)
+                return
+            }
+        }
+
+        // 7. Re-aim the first direction, as with the plain rules, until locked.
+        if (first && !locked) {
+            val newDir = classifyFirst(dx, dy)
+            if (newDir != dir && hypot(dx, dy) > hypot(seg.pivotX - downX, seg.pivotY - downY)) {
+                val child = root.children[newDir]
+                if (child == null) stack.removeAt(1) else stack[1] = Segment(child, newDir, x, y, x, y, cooling = false)
+            }
+        }
+    }
+
+    /** Leaves the current segment; the parent starts over from (x, y). */
+    private fun popToParent(x: Float, y: Float, time: Long) {
+        record(time)
+        stack.removeAt(stack.lastIndex)
+        val parent = stack.last()
+        stack[stack.lastIndex] =
+            Segment(
+                parent.node, parent.dir, x, y, x, y, cooling = false,
+                originX = parent.originX, originY = parent.originY,
+            )
+    }
+
+    /** Direction the segment actually went: from its origin to its pivot (its own direction if too short). */
+    private fun heading(seg: Segment, ox: Float, oy: Float): Float {
+        val hx = seg.pivotX - ox
+        val hy = seg.pivotY - oy
+        if (hx.isNaN() || hy.isNaN() || hypot(hx, hy) < 1e-3f) return seg.dir?.angle ?: 0f
+        return angleOf(hx, hy)
+    }
+
+    private fun hasReverseChild(node: TurnNode, dir: Dir8): Boolean = node.children.keys.any { isReverse(it, dir) }
+
+    /**
+     * The cell-mode child of [node] whose sector contains the direction of (vx, vy),
+     * closest to its center; the reverse child only with [allowReverse].
+     */
+    private fun pickCell(node: TurnNode, dir: Dir8, vx: Float, vy: Float, allowReverse: Boolean): Dir8? {
+        val angle = angleOf(vx, vy)
+        var best: Dir8? = null
+        var bestDiff = Float.MAX_VALUE
+        for ((key, child) in node.children) {
+            if (!allowReverse && isReverse(key, dir)) continue
+            val center = child.accept?.centerDeg ?: key.angle
+            val half = child.accept?.halfDeg ?: SNAP_DEG
+            val diff = angleDiff(angle, center)
+            if (diff <= half && diff < bestDiff) {
+                best = key
+                bestDiff = diff
+            }
+        }
+        return best
+    }
+
     private fun record(time: Long) {
         events.add(Event(time, ArrayList(stack)))
     }
@@ -225,6 +393,24 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
 
         /** Movements shorter than this are tremor, in dp. */
         const val NOISE_DP = 1.5f
+
+        /**
+         * Cell rules: within this angle of the actual heading the finger is going
+         * straight on; it is also the least bend that selects a cell or corner.
+         */
+        const val CELL_BEND_DEG = 25f
+
+        /** Cell rules: lock distance = flick threshold + this × turn distance. */
+        const val LOCK_TURNS = 1.0f
+
+        /** Cell rules: back within this × turn distance of where the turn happened = parent. */
+        const val BACK_FACTOR = 0.5f
+
+        /** Half width of the sector that accepts "う" after a small ゅ/ょ. */
+        const val LONG_VOWEL_HALF_DEG = 50f
+
+        /** A child direction opposite to the segment direction (ゃ after a left flick). */
+        private fun isReverse(child: Dir8, dir: Dir8): Boolean = angleDiff(child.angle, dir.angle) >= REVERSE_DEG
 
         /** Turn distance in dp for a flick threshold in dp: clamp(0.8 × flick, 12, 28). */
         fun turnThresholdDp(flickThresholdDp: Float): Float =

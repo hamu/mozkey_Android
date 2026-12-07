@@ -63,9 +63,18 @@ enum class GuideStyle {
     /** A key-sized bubble beside its parent (the plain flick targets). */
     BUBBLE,
 
-    /** A small mark ("゛" "゜" "小") on a corner of its parent's bubble. */
+    /** A small mark ("゛" "゜" "小", "う" after a small ゅ/ょ) on a corner of its parent's bubble or cell. */
     CORNER_MARK,
+
+    /**
+     * A smaller bubble just outside one side of the first-direction bubble (the
+     * "frame"): the small ゃ ゅ ょ of the い段 (design notes §13.6).
+     */
+    CELL,
 }
+
+/** Directions a cell-mode node accepts for one child, in degrees (design notes §13.2.4). */
+class Sector(val centerDeg: Float, val halfDeg: Float)
 
 /**
  * One node of a key's turn flick tree. The root is the key itself (tap); its
@@ -85,6 +94,16 @@ class TurnNode(
     /** Where the guide draws this node relative to its parent (side or corner). */
     val guideAt: Dir8? = null,
     val children: Map<Dir8, TurnNode> = emptyMap(),
+    /**
+     * True when [TurnEngine] judges moves from this node with the cell rules
+     * (design notes §13.2): the い段 and everything below it.
+     */
+    val cellMode: Boolean = false,
+    /**
+     * Directions in which a cell-mode parent accepts this node, overriding the
+     * default (the map key's direction ± [TurnEngine.SNAP_DEG]). Used by "う".
+     */
+    val accept: Sector? = null,
 )
 
 class Key(
