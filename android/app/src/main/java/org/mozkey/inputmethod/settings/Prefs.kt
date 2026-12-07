@@ -8,6 +8,9 @@ class Prefs(context: Context) {
 
     enum class KanaLayout { FLICK, QWERTY }
 
+    /** How the 12-key kana keys read a flick. */
+    enum class KanaFlickStyle { FLICK, TURN }
+
     val raw: SharedPreferences =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -58,6 +61,20 @@ class Prefs(context: Context) {
         )
         set(value) = raw.edit().putInt(KEY_FLICK_SENSITIVITY, nearestFlickThreshold(value)).apply()
 
+    /**
+     * Plain flick, or turn flick (voiced / semi-voiced / small kana by turning the
+     * flick). Stored as "flick" / "turn"; anything else reads as the plain flick.
+     */
+    var kanaFlickStyle: KanaFlickStyle
+        get() = if (runCatching { raw.getString(KEY_KANA_FLICK_STYLE, STYLE_FLICK) }.getOrNull() == STYLE_TURN) {
+            KanaFlickStyle.TURN
+        } else {
+            KanaFlickStyle.FLICK
+        }
+        set(value) = raw.edit()
+            .putString(KEY_KANA_FLICK_STYLE, if (value == KanaFlickStyle.TURN) STYLE_TURN else STYLE_FLICK)
+            .apply()
+
     /** One of the Theme.ID_* values. */
     var keyboardTheme: String
         get() = raw.getString(KEY_KEYBOARD_THEME, DEFAULT_KEYBOARD_THEME) ?: DEFAULT_KEYBOARD_THEME
@@ -95,6 +112,9 @@ class Prefs(context: Context) {
         const val KEY_KEYBOARD_HEIGHT = "keyboard_height_percent"
         const val KEY_FLICK_PREVIEW = "flick_preview"
         const val KEY_FLICK_SENSITIVITY = "flick_sensitivity"
+        const val KEY_KANA_FLICK_STYLE = "kana_flick_style"
+        const val STYLE_FLICK = "flick"
+        const val STYLE_TURN = "turn"
         const val KEY_KEYBOARD_THEME = "keyboard_theme"
         const val KEY_KEY_BORDERS = "key_borders"
         const val DEFAULT_KEYBOARD_THEME = "system"

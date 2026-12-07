@@ -71,6 +71,12 @@ class SettingsActivity : Activity() {
                 },
                 flickSensitivityBlock(),
                 ui.toggleRow(
+                    getString(R.string.settings_turn_flick), getString(R.string.settings_turn_flick_note),
+                    prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN,
+                ) { checked ->
+                    prefs.kanaFlickStyle = if (checked) Prefs.KanaFlickStyle.TURN else Prefs.KanaFlickStyle.FLICK
+                },
+                ui.toggleRow(
                     getString(R.string.settings_live_conversion), getString(R.string.settings_live_conversion_note),
                     prefs.liveConversion,
                 ) { prefs.liveConversion = it },
