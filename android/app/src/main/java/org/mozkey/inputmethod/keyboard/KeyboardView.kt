@@ -102,6 +102,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     private val turnAnchorRect = RectF()
     private val guideCell = RectF()
     private val guideParent = RectF()
+    private val guidePlace = RectF()
     private val markOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     private val timer = Handler(Looper.getMainLooper())
@@ -423,7 +424,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
         val anchorIndex = path.indexOf(anchorNode)
         if (anchorNode.cellMode) {
-            drawCellGuide(canvas, path, anchorIndex, rect.height())
+            drawCellGuide(canvas, path, anchorIndex, rect)
             return
         }
         val next = path.getOrNull(anchorIndex + 1)
@@ -442,8 +443,12 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      * corners of the bubble or cell their parent is drawn as. Cells are drawn first
      * so that marks stay on top. Siblings and the children of ancestors are not
      * shown, so "う" after ょ and the ゛ of き are never on screen together.
+     * Place marks (the 連母音 "う", design notes §14.10) are drawn where they are chosen:
+     * on the outer side of the plain flick bubble of their side, in the row of the
+     * pressed key [keyRect] (the middle of the guide's right side, where け is).
      */
-    private fun drawCellGuide(canvas: Canvas, path: List<TurnNode>, anchorIndex: Int, keyHeight: Float) {
+    private fun drawCellGuide(canvas: Canvas, path: List<TurnNode>, anchorIndex: Int, keyRect: RectF) {
+        val keyHeight = keyRect.height()
         val current = path.last()
         // Pass 1: cells.
         for (i in anchorIndex + 1 until path.size) {
@@ -469,14 +474,27 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                     val corner = node.guideAt ?: continue
                     drawCornerMark(canvas, guideParent, corner, node.mark, true, keyHeight)
                 }
+                GuideStyle.PLACE_MARK -> drawPlaceMark(canvas, keyRect, node, true)
                 GuideStyle.BUBBLE -> Unit
             }
         }
         for (child in current.children.values) {
-            if (child.style != GuideStyle.CORNER_MARK) continue
-            val corner = child.guideAt ?: continue
-            drawCornerMark(canvas, guideParent, corner, child.mark, false, keyHeight)
+            when (child.style) {
+                GuideStyle.CORNER_MARK -> {
+                    val corner = child.guideAt ?: continue
+                    drawCornerMark(canvas, guideParent, corner, child.mark, false, keyHeight)
+                }
+                GuideStyle.PLACE_MARK -> drawPlaceMark(canvas, keyRect, child, false)
+                else -> Unit
+            }
         }
+    }
+
+    /** A [GuideStyle.PLACE_MARK] on the outer side of the flick bubble beside [keyRect] on its side. */
+    private fun drawPlaceMark(canvas: Canvas, keyRect: RectF, node: TurnNode, selected: Boolean) {
+        val side = node.guideAt ?: return
+        turnBubbleRect(keyRect, side, guidePlace)
+        drawCornerMark(canvas, guidePlace, side, node.mark, selected, keyRect.height())
     }
 
     /**
@@ -711,7 +729,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 val touch = ActiveTouch(event.getPointerId(index), item, event.getX(index), event.getY(index))
                 val turnRoot = item.key.turnRoot
                 if (turnFlickEnabled && turnRoot != null) {
-                    touch.turn = TurnEngine(turnRoot, turnThresholds()).also {
+                    touch.turn = TurnEngine(turnRoot, turnThresholds(item.rect.height())).also {
                         it.down(touch.downX, touch.downY, event.eventTime)
                     }
                 }
@@ -774,10 +792,11 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         return true
     }
 
-    private fun turnThresholds() = TurnEngine.Thresholds(
+    private fun turnThresholds(keyHeight: Float) = TurnEngine.Thresholds(
         flick = flickThreshold,
         turn = dp(TurnEngine.turnThresholdDp(flickThresholdDp)),
         noise = dp(TurnEngine.NOISE_DP),
+        keyHeight = keyHeight,
     )
 
     /** Feeds the batched (historical) points first, so fast turns are not missed. */

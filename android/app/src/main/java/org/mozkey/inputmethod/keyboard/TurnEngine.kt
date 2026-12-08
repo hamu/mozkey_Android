@@ -38,12 +38,23 @@ import kotlin.math.hypot
  * with cells (き, ぎ, ぴ) the cells are also places (design notes §13.11): the key's own
  * flick grid around the touch-down point, up = ゅ, right = ゃ, down = ょ, as the plain
  * flick quadrants; passing the middle keeps the state, only lifting there is the tap
- * (see [stepCell]). All other nodes keep the rules above unchanged.
+ * (see [stepCell]). The 連母音 "う" of the う段 / お段 ([GuideStyle.PLACE_MARK], design
+ * notes §14.10) is a place too: the right cell of that grid, in the key's own row
+ * (where け is), reached from こ / く or from the corners ご ぐ ぽ ぷ. All other nodes
+ * keep the rules above unchanged.
  */
 class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Thresholds) {
 
-    /** Distances in pixels. */
-    class Thresholds(val flick: Float, val turn: Float, val noise: Float)
+    /**
+     * Distances in pixels. [keyHeight] bounds the row of a [GuideStyle.PLACE_MARK]
+     * (|dy| below half of it); unknown (infinite) means the whole flick quadrant.
+     */
+    class Thresholds(
+        val flick: Float,
+        val turn: Float,
+        val noise: Float,
+        val keyHeight: Float = Float.POSITIVE_INFINITY,
+    )
 
     /** One segment of the path. Immutable, so a copy of the stack is a snapshot. */
     private class Segment(
@@ -100,6 +111,16 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      */
     private var tapAnchor: List<Segment>? = null
 
+    /**
+     * The stack just before an undo from a corner with a place "う" (ご ぐ ぽ ぷ). The
+     * way from ぐ / ぽ over to the place of "う" crosses where the turn happened (and
+     * runs opposite to the corner), so it undoes the corner on the way; reaching the
+     * place before anything else happens takes the corner's "う" after all (ぐう, not
+     * くう), while lifting first keeps the undo (く). Forgotten on any other turn, on
+     * advancing the parent's own way, and on leaving the tap box another way.
+     */
+    private var passAnchor: List<Segment>? = null
+
     /** Nodes from the root to the current one. */
     fun path(): List<TurnNode> = if (stack.isEmpty()) listOf(root) else stack.map { it.node }
 
@@ -107,6 +128,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         stack.clear()
         events.clear()
         tapAnchor = null
+        passAnchor = null
         stack.add(Segment(root, null, x, y, x, y, cooling = false))
         downX = x
         downY = y
@@ -237,6 +259,13 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      * may slant from き straight to where こ is and gets きょ, swipe all the way right
      * for きゃ, and pass the middle on the way without losing き. Rule 5 still takes
      * ゅ / ょ (and ゛ ゜) by turning from where the left flick ended.
+     *
+     * The 連母音 "う" ([GuideStyle.PLACE_MARK], §14.10) is such a place on こ / く and on
+     * the corners ご ぐ ぽ ぷ (rules 1–2; it is never taken by turning, rule 5): the
+     * right cell in the key's own row, where け is. こう = down, then slanting up-right
+     * to there; ごう = down, the down-right corner, then up the right side; ぐう = up,
+     * the up-left corner, then across to the right. Undoing such a corner on the way
+     * is held in [passAnchor] (rules 4 and 6, rule 0b).
      */
     private fun stepCell(x: Float, y: Float, time: Long) {
         val t = thresholds
@@ -253,14 +282,28 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
             return
         }
 
+        // 0b. Just undone from a corner on the way to its "う": reaching the place takes it.
+        val crossed = passAnchor
+        if (crossed != null && !inTapBox(dx, dy)) {
+            val place = placeAt(crossed.last().node, firstDir, dx, dy)
+            if (place != null) {
+                // Recorded from the corner, so a slip while lifting gives the corner (ぐ).
+                stack.clear()
+                stack.addAll(crossed)
+                record(time)
+                pushPositionCell(place, x, y)
+                return
+            }
+        }
+
         // 1–2. The tap and the cells of the flick grid, by place.
-        val anchor = hasGridCells(seg.node, firstDir)
+        val anchor = hasPlaces(seg.node, firstDir)
         if (anchor) {
             if (inTapBox(dx, dy)) {
                 toTap()
                 return
             }
-            val cell = gridCell(seg.node, firstDir, quadrant(dx, dy))
+            val cell = placeAt(seg.node, firstDir, dx, dy)
             if (cell != null) {
                 record(time)
                 pushPositionCell(cell, x, y)
@@ -283,25 +326,29 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
             val cooling = seg.cooling && advanced < t.turn * COOLDOWN_FACTOR
             seg = Segment(seg.node, dir, x, y, seg.startX, seg.startY, cooling, seg.originX, seg.originY)
             stack[stack.lastIndex] = seg
+            // Going on the parent's own way after an undo: the corner is left for good.
+            passAnchor = null
         }
 
         // 4. Back to the parent by returning to where the turn happened.
         if (!first && hypot(x - ox, y - oy) < BACK_FACTOR * t.turn) {
-            popToParent(x, y, time)
+            undo(x, y, time)
             return
         }
 
-        // 5. Select a child, judged on the offset from the pivot.
+        // 5. Select a child, judged on the offset from the pivot. Right after an undo on
+        //    the way to "う" only the undone corner itself may be chosen again.
         val vx = x - seg.pivotX
         val vy = y - seg.pivotY
         if (hypot(vx, vy) >= t.turn) {
             val h = heading(seg, ox, oy)
             if (angleDiff(angleOf(vx, vy), h) >= CELL_BEND_DEG && !seg.cooling) {
-                val target = if (anchor) {
+                val picked = if (anchor) {
                     pickCell(seg.node, firstDir, vx, vy, allowReverse = false)
                 } else {
                     pickCell(seg.node, dir, vx, vy, allowReverse = !first)
                 }
+                val target = if (crossed != null && picked != crossed.last().dir) null else picked
                 if (target != null) {
                     record(time)
                     stack.add(
@@ -315,27 +362,42 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
             }
             // 6. Undo by moving back nearly opposite, as with the plain rules.
             if (!first && angleBetween(vx, vy, dir) >= REVERSE_DEG) {
-                popToParent(x, y, time)
+                undo(x, y, time)
                 return
             }
         }
 
-        // 7. Re-aim the first direction, as with the plain rules.
+        // 7. Re-aim the first direction, as with the plain rules; not toward the side of
+        //    a place "う" (after a down flick, far right below the け cell stays こ).
         if (first) {
             val newDir = classifyFirst(dx, dy)
-            if (newDir != dir && hypot(dx, dy) > hypot(seg.pivotX - downX, seg.pivotY - downY)) {
+            if (newDir != dir && hypot(dx, dy) > hypot(seg.pivotX - downX, seg.pivotY - downY) &&
+                seg.node.children[newDir]?.style != GuideStyle.PLACE_MARK
+            ) {
                 val child = root.children[newDir]
                 if (child == null) stack.removeAt(1) else stack[1] = Segment(child, newDir, x, y, x, y, cooling = false)
+                passAnchor = null
             }
         }
+    }
+
+    /**
+     * Rules 4 and 6 of [stepCell]: back to the parent. From a corner with a place "う"
+     * (ご ぐ ぽ ぷ) the corner is kept in [passAnchor] in case the finger is on its way
+     * to that place.
+     */
+    private fun undo(x: Float, y: Float, time: Long) {
+        val from = ArrayList(stack)
+        popToParent(x, y, time)
+        if (from.last().node.children.values.any { it.style == GuideStyle.PLACE_MARK }) passAnchor = from
     }
 
     /**
      * On a cell entered by place (the stack is …, its parent with cells, the cell),
      * held while the finger stays in its quadrant of the flick grid:
      *  - back in the tap box = tap, remembering the parent ([tapAnchor]),
-     *  - in another quadrant: that quadrant's cell, or back to the parent (the first
-     *    direction's quadrant, e.g. left = き),
+     *  - out of its place: the parent's place there (another quadrant's cell), or back
+     *    to the parent (e.g. left = き; for "う" anywhere off the け cell = こ / ご),
      *  - otherwise its own children ("う" after ゅ / ょ): a bend of at least
      *    [CELL_BEND_DEG] from the way the finger came in, at least the turn distance
      *    long and in the child's sector. The pivot follows the finger while it goes
@@ -355,12 +417,11 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
             toTap()
             return
         }
-        val q = quadrant(dx, dy)
-        if (q != dir) {
+        val here = placeAt(parent.node, firstDir, dx, dy)
+        if (here != dir) {
             record(time)
             stack.removeAt(stack.lastIndex)
-            val cell = gridCell(parent.node, firstDir, q)
-            if (cell != null) pushPositionCell(cell, x, y) else stack[stack.lastIndex] = restart(parent, x, y)
+            if (here != null) pushPositionCell(here, x, y) else stack[stack.lastIndex] = restart(parent, x, y)
             return
         }
         val vx = x - seg.pivotX
@@ -395,6 +456,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      * its cells selects that cell, back the first direction's way returns to it
      * (returns true). Leaving any other way forgets [tapAnchor] and leaves the point to
      * the plain rules (returns false); for き the left way is also the plain rules.
+     * A corner undone on the way to "う" ([passAnchor]) still takes its "う" here.
      */
     private fun stepFromTap(x: Float, y: Float, time: Long): Boolean {
         val dx = x - downX
@@ -402,9 +464,19 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         if (inTapBox(dx, dy)) return false
         val saved = tapAnchor ?: return false
         tapAnchor = null
+        val crossed = passAnchor
+        passAnchor = null
         val firstDir = saved[1].dir ?: return false
         val q = quadrant(dx, dy)
-        val cell = gridCell(saved.last().node, firstDir, q)
+        val corner = crossed?.let { placeAt(it.last().node, firstDir, dx, dy) }
+        if (crossed != null && corner != null) {
+            stack.clear()
+            stack.addAll(crossed)
+            record(time) // rolled back, this is the corner again
+            pushPositionCell(corner, x, y)
+            return true
+        }
+        val cell = placeAt(saved.last().node, firstDir, dx, dy)
         if (cell != null) {
             record(time) // rolled back, this is the tap again
             stack.clear()
@@ -453,24 +525,44 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
             if (dy < 0) Dir8.N else Dir8.S
         }
 
+    /** A child chosen by place: a cell (ゃ ゅ ょ) or a place mark (連母音 "う"). */
+    private fun isPlace(child: TurnNode): Boolean =
+        child.style == GuideStyle.CELL || child.style == GuideStyle.PLACE_MARK
+
     /**
-     * The cell (ゃ ゅ ょ) of [node] in flick grid quadrant [q], if any; never in the
-     * first direction's quadrant [firstDir] (that one is the node itself).
+     * The child of [node] chosen by place at the offset ([dx], [dy]) from the
+     * touch-down point, if any; never in the first direction's quadrant [firstDir]
+     * (that one is the node itself). A cell (ゃ ゅ ょ) takes its whole flick quadrant;
+     * a place mark ("う") only the part in the key's own row (the け cell, §14.10), so
+     * the cell down-right of the key (ご's corner) stays the corner.
      */
-    private fun gridCell(node: TurnNode, firstDir: Dir8, q: Dir8): Dir8? {
-        if (q == firstDir || q.isDiagonal) return null
-        return if (node.children[q]?.style == GuideStyle.CELL) q else null
+    private fun placeAt(node: TurnNode, firstDir: Dir8, dx: Float, dy: Float): Dir8? {
+        val q = quadrant(dx, dy)
+        if (q == firstDir) return null
+        val child = node.children[q] ?: return null
+        return when (child.style) {
+            GuideStyle.CELL -> q
+            GuideStyle.PLACE_MARK -> {
+                val across = if (q == Dir8.E || q == Dir8.W) abs(dy) else abs(dx)
+                if (across < thresholds.keyHeight / 2f) q else null
+            }
+            else -> null
+        }
     }
 
-    /** True for a cell-mode node with cells on the flick grid (き, ぎ, ぴ; not い or きょ). */
-    private fun hasGridCells(node: TurnNode, firstDir: Dir8): Boolean =
-        node.cellMode && node.children.keys.any { gridCell(node, firstDir, it) != null }
+    /**
+     * True for a cell-mode node with places on the flick grid: cells (き, ぎ, ぴ; not い
+     * or きょ) or the 連母音 "う" (こ, く, ご, ぐ, ぽ, ぷ …).
+     */
+    private fun hasPlaces(node: TurnNode, firstDir: Dir8): Boolean =
+        node.cellMode && node.children.any { (key, child) -> key != firstDir && !key.isDiagonal && isPlace(child) }
 
     /** The direction of (vx, vy) lies in the sector of one of [node]'s children. */
     private fun inAnySector(node: TurnNode, vx: Float, vy: Float): Boolean {
         val angle = angleOf(vx, vy)
         return node.children.any { (key, child) ->
-            angleDiff(angle, child.accept?.centerDeg ?: key.angle) <= (child.accept?.halfDeg ?: SNAP_DEG)
+            child.style != GuideStyle.PLACE_MARK &&
+                angleDiff(angle, child.accept?.centerDeg ?: key.angle) <= (child.accept?.halfDeg ?: SNAP_DEG)
         }
     }
 
@@ -491,13 +583,15 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
 
     /**
      * The cell-mode child of [node] whose sector contains the direction of (vx, vy),
-     * closest to its center; the reverse child only with [allowReverse].
+     * closest to its center; the reverse child only with [allowReverse]. Place marks
+     * ("う" of 連母音) are only places, never turned to.
      */
     private fun pickCell(node: TurnNode, dir: Dir8, vx: Float, vy: Float, allowReverse: Boolean): Dir8? {
         val angle = angleOf(vx, vy)
         var best: Dir8? = null
         var bestDiff = Float.MAX_VALUE
         for ((key, child) in node.children) {
+            if (child.style == GuideStyle.PLACE_MARK) continue
             if (!allowReverse && isReverse(key, dir)) continue
             val center = child.accept?.centerDeg ?: key.angle
             val half = child.accept?.halfDeg ?: SNAP_DEG
@@ -510,8 +604,10 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         return best
     }
 
+    /** Records a turn or undo; any of them also forgets [passAnchor]. */
     private fun record(time: Long) {
         events.add(Event(time, ArrayList(stack)))
+        passAnchor = null
     }
 
     /** First-segment direction of an offset from the touch-down point (outside the tap box). */
@@ -573,14 +669,6 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
 
         /** Half width of the sector that accepts "う" after a small ゅ/ょ. */
         const val LONG_VOWEL_HALF_DEG = 50f
-
-        /**
-         * Sector that accepts the 連母音 "う" after a plain up flick (くう, design notes
-         * §14.2.3): 290°–10°, down-right (official figure) to right (the guide), but not
-         * the way back to the middle after a long up flick (≈270°).
-         */
-        const val RENBOIN_UP_CENTER_DEG = 330f
-        const val RENBOIN_UP_HALF_DEG = 40f
 
         /** A child direction opposite to the segment direction (ゃ after a left flick). */
         private fun isReverse(child: Dir8, dir: Dir8): Boolean = angleDiff(child.angle, dir.angle) >= REVERSE_DEG

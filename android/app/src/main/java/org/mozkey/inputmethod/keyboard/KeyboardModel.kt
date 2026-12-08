@@ -66,7 +66,7 @@ enum class GuideStyle {
     /**
      * A small mark ("゛" "゜" "小", "う" after a small ゅ/ょ, 外来音 "ぃ") on a corner of its
      * parent's bubble or cell, or on the middle of a side when [TurnNode.guideAt] is
-     * orthogonal (the 連母音 "う" on the right side, design notes §14.5.1).
+     * orthogonal.
      */
     CORNER_MARK,
 
@@ -75,6 +75,14 @@ enum class GuideStyle {
      * "frame"): the small ゃ ゅ ょ of the い段 (design notes §13.6).
      */
     CELL,
+
+    /**
+     * A small mark chosen by place, not by turning: the 連母音 "う" (design notes
+     * §14.10). It stands for the plain flick cell on its [TurnNode.guideAt] side, in
+     * the row of the key itself (right = where け is), and is drawn on the middle of
+     * that cell's outer side, the right side of the guide.
+     */
+    PLACE_MARK,
 }
 
 /** Directions a cell-mode node accepts for one child, in degrees (design notes §13.2.4). */
@@ -106,7 +114,7 @@ class TurnNode(
     val cellMode: Boolean = false,
     /**
      * Directions in which a cell-mode parent accepts this node, overriding the
-     * default (the map key's direction ± [TurnEngine.SNAP_DEG]). Used by "う".
+     * default (the map key's direction ± [TurnEngine.SNAP_DEG]). Used by the "う" of 拗長音.
      */
     val accept: Sector? = null,
 )

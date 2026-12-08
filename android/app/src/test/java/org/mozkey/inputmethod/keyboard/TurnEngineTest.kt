@@ -13,6 +13,7 @@ class TurnEngineTest {
         flick = 18f,
         turn = TurnEngine.turnThresholdDp(18f), // 14.4
         noise = TurnEngine.NOISE_DP,
+        keyHeight = 54f, // keys are about 78 × 54 dp (see §13.11 below)
     )
 
     private val keys: Map<String, Key> = KeyboardLayouts.forMode(KeyboardMode.KANA_FLICK).rows.flatten()
@@ -436,67 +437,120 @@ class TurnEngineTest {
     }
 
     // ---- 連母音・外来音 (Phase 4, design notes §14) -------------------------------------
+    // "う" is a place (§14.10): the right cell in the key's own row, where け is, as in
+    // the official figures. Keys are about 78 × 54 dp: こ's bubble is centered near
+    // (0, 56), く's near (0, -56), け's near (78, 0); ご's corner is near (39, 83), ぐ's
+    // near (-39, -83).
 
-    /** お段: right = "う", down-right = ゛, 45° apart (§14.2.1-1, §14.7.1). */
+    /** こう = down, then slanting up-right to where け is (§14.10). */
     @Test
-    fun renboinOfTheODan() {
-        assertEquals("こう", stroke("か").to(0f, 30f).to(25f, 30f).up())
-        assertEquals("ご", stroke("か").to(0f, 30f).to(20f, 50f).up())
-        assertEquals("ごう", stroke("か").to(0f, 30f).to(20f, 50f).to(45f, 50f).up())
+    fun renboinOfTheODanByPlace() {
+        assertEquals("こう", stroke("か").to(0f, 56f).to(78f, 0f).up())
+        assertEquals("こう", stroke("か").to(0f, 30f).to(60f, 0f).up())
+        assertEquals("こう", stroke("か").to(0f, 40f).to(50f, 10f).up())
+        assertEquals("こう", stroke("か").to(0f, 56f).to(78f, 0f).to(90f, -5f).up())
+        // A short down flick: the way to け crosses the tap box and keeps こ.
+        assertEquals("こう", stroke("か").to(0f, 25f).to(60f, 0f).up())
         for ((key, expected) in listOf(
             "あ" to "おう", "さ" to "そう", "た" to "とう", "な" to "のう", "は" to "ほう",
             "ま" to "もう", "や" to "よう", "ら" to "ろう",
         )) {
-            assertEquals(expected, stroke(key).to(0f, 30f).to(25f, 30f).up())
+            assertEquals(expected, stroke(key).to(0f, 56f).to(78f, 0f).up())
         }
-        assertEquals("ぞう", stroke("さ").to(0f, 30f).to(20f, 50f).to(45f, 50f).up())
-        assertEquals("どう", stroke("た").to(0f, 30f).to(20f, 50f).to(45f, 50f).up())
-        assertEquals("ぼう", stroke("は").to(0f, 30f).to(20f, 50f).to(45f, 50f).up())
-        assertEquals("ぽう", stroke("は").to(0f, 30f).to(-20f, 50f).to(5f, 50f).up())
-        // Back to where the turn happened = こ again.
-        assertEquals("こ", stroke("か").to(0f, 30f).to(20f, 50f).to(0f, 31f).up())
+        // Off the け cell again = こ; lifting in the middle = the tap.
+        assertEquals("こ", stroke("か").to(0f, 56f).to(78f, 0f).to(0f, 56f).up())
+        assertEquals("か", stroke("か").to(0f, 56f).to(78f, 0f).to(0f, 0f).up())
     }
 
-    /** う段: down-right or right = "う", left = ゛, up-right = ゜ (§14.2.1-2). */
+    /** ごう = down, the down-right corner (ご), then up the right side (§14.10). */
     @Test
-    fun renboinOfTheUDan() {
+    fun voicedRenboinOfTheODanByPlace() {
+        assertEquals("ごう", stroke("か").to(0f, 56f).to(39f, 83f).to(45f, 0f).up())
+        assertEquals("ごう", stroke("か").to(0f, 56f).to(39f, 83f).to(39f, 10f).up())
+        assertEquals("ごう", stroke("か").to(0f, 56f).to(39f, 83f).to(30f, 0f).up())
+        assertEquals("ごう", stroke("か").to(0f, 30f).to(20f, 50f).to(30f, 0f).up())
+        assertEquals("ごう", stroke("か").to(0f, 56f).to(78f, 83f).to(78f, 0f).up())
+        // The owner's description: か → な → (the ご corner toward) は → さ.
+        assertEquals("ごう", stroke("か").to(0f, 56f).to(30f, 75f).to(78f, 60f).to(78f, 0f).up())
+        assertEquals("ぞう", stroke("さ").to(0f, 56f).to(39f, 83f).to(45f, 0f).up())
+        assertEquals("どう", stroke("た").to(0f, 56f).to(39f, 83f).to(45f, 0f).up())
+        assertEquals("ぼう", stroke("は").to(0f, 56f).to(39f, 83f).to(45f, 0f).up())
+        // ご itself is unchanged; back down off the け cell = ご again.
+        assertEquals("ご", stroke("か").to(0f, 56f).to(39f, 83f).up())
+        assertEquals("ご", stroke("か").to(0f, 30f).to(20f, 50f).up())
+        assertEquals("ご", stroke("か").to(0f, 56f).to(39f, 83f).to(78f, 83f).up())
+        assertEquals("ご", stroke("か").to(0f, 56f).to(39f, 83f).to(45f, 0f).to(45f, 60f).up())
+        // Back to where the turn happened = こ.
+        assertEquals("こ", stroke("か").to(0f, 30f).to(20f, 50f).to(0f, 31f).up())
+        // No "う" below a small kana (ぉ).
+        assertEquals("ぉ", stroke("あ").to(0f, 56f).to(39f, 83f).to(45f, 0f).up())
+    }
+
+    /** ぐう = up, the up-left corner (ぐ), then across to the right (§14.10). */
+    @Test
+    fun renboinOfTheUDanByPlace() {
+        assertEquals("くう", stroke("か").to(0f, -56f).to(78f, 0f).up())
         assertEquals("くう", stroke("か").to(0f, -30f).to(20f, -10f).up())
-        assertEquals("くう", stroke("か").to(0f, -30f).to(25f, -30f).up())
-        assertEquals("ぐ", stroke("か").to(0f, -30f).to(-20f, -30f).up())
-        assertEquals("ぐう", stroke("か").to(0f, -30f).to(-25f, -30f).to(-5f, -10f).up())
-        // Moving back right from ぐ undoes it rather than taking ぐう.
-        assertEquals("く", stroke("か").to(0f, -30f).to(-25f, -30f).to(0f, -30f).up())
         for ((key, expected) in listOf(
             "あ" to "うう", "さ" to "すう", "た" to "つう", "な" to "ぬう", "は" to "ふう",
             "ま" to "むう", "や" to "ゆう", "ら" to "るう",
         )) {
-            assertEquals(expected, stroke(key).to(0f, -30f).to(20f, -10f).up())
+            assertEquals(expected, stroke(key).to(0f, -56f).to(78f, 0f).up())
         }
-        assertEquals("ずう", stroke("さ").to(0f, -30f).to(-25f, -30f).to(-5f, -10f).up())
-        assertEquals("づう", stroke("た").to(0f, -30f).to(-25f, -30f).to(-5f, -10f).up())
-        assertEquals("ぶう", stroke("は").to(0f, -30f).to(-25f, -30f).to(-5f, -10f).up())
+        // The way from ぐ to け crosses where the turn happened (and runs opposite to
+        // ぐ): it is still ぐう, not くう.
+        assertEquals("ぐう", stroke("か").to(0f, -56f).to(-39f, -83f).to(78f, 0f).up())
+        assertEquals("ぐう", stroke("か").to(0f, -56f).to(-39f, -83f).to(78f, -20f).up())
+        assertEquals("ぐう", stroke("か").to(0f, -56f).to(-39f, -70f).to(60f, -10f).up())
+        // ...also through the middle.
+        assertEquals("ぐう", stroke("か").to(0f, -30f).to(-25f, -30f).to(40f, 0f).up())
+        assertEquals("ずう", stroke("さ").to(0f, -56f).to(-39f, -83f).to(78f, 0f).up())
+        assertEquals("づう", stroke("た").to(0f, -56f).to(-39f, -83f).to(78f, 0f).up())
+        assertEquals("ぶう", stroke("は").to(0f, -56f).to(-39f, -83f).to(78f, 0f).up())
+        // ぐ itself is unchanged, and lifting at the turn point still undoes it.
+        assertEquals("ぐ", stroke("か").to(0f, -56f).to(-39f, -83f).up())
+        assertEquals("ぐ", stroke("か").to(0f, -30f).to(-20f, -30f).up())
+        assertEquals("く", stroke("か").to(0f, -30f).to(-25f, -30f).to(0f, -30f).up())
+        assertEquals("く", stroke("か").to(0f, -56f).to(-39f, -83f).to(0f, -56f).up())
     }
 
-    /** ふ (and う): up-right = ぷ / ゔ, right = ふう / うう, 45° apart (§14.2.3). */
+    /** ぽう・ぷう: the same place after the ゜ corners (ぽ down-left, ぷ up-right). */
     @Test
-    fun renboinNextToTheHandakuten() {
+    fun semiVoicedRenboinByPlace() {
+        assertEquals("ぽう", stroke("は").to(0f, 56f).to(-39f, 83f).to(78f, 0f).up())
+        assertEquals("ぽう", stroke("は").to(0f, 30f).to(-20f, 50f).to(50f, 5f).up())
+        assertEquals("ぽ", stroke("は").to(0f, 56f).to(-39f, 83f).up())
+        assertEquals("ほ", stroke("は").to(0f, 56f).to(-39f, 83f).to(0f, 56f).up())
+        assertEquals("ぷう", stroke("は").to(0f, -56f).to(39f, -83f).to(78f, 0f).up())
+        assertEquals("ぷう", stroke("は").to(0f, -30f).to(20f, -50f).to(40f, -10f).up())
+        assertEquals("ぷ", stroke("は").to(0f, -56f).to(39f, -83f).up())
         assertEquals("ぷ", stroke("は").to(0f, -30f).to(20f, -50f).up())
-        assertEquals("ふう", stroke("は").to(0f, -30f).to(25f, -30f).up())
-        assertEquals("ぷう", stroke("は").to(0f, -30f).to(20f, -50f).to(40f, -30f).up())
         assertEquals("ゔ", stroke("あ").to(0f, -30f).to(20f, -50f).up())
-        assertEquals("うう", stroke("あ").to(0f, -30f).to(25f, -30f).up())
         // No "う" below ゔ (§14.2.4).
-        assertEquals("ゔ", stroke("あ").to(0f, -30f).to(20f, -50f).to(40f, -30f).up())
+        assertEquals("ゔ", stroke("あ").to(0f, -56f).to(39f, -83f).to(78f, 0f).up())
     }
 
-    /** The Phase 1 moves of ご ぉ ょ, ぷ ゔ and ぽ no longer type them (§14.9-1〜3). */
+    /**
+     * "う" is no longer reached by bending (§14.10): a bend to the right that stays in
+     * the row of こ / く is not こう / くう. By the official layout the け cell is the
+     * only place of "う", so these now type the plain kana, or the あ段 diagonal (が)
+     * where the finger ends in its sector, as before Phase 4.
+     */
     @Test
-    fun formerCornerMovesTypeOtherKana() {
-        assertEquals("こう", stroke("か").to(0f, 30f).to(20f, 30f).up())
-        assertEquals("おう", stroke("あ").to(0f, 30f).to(20f, 30f).up())
-        assertEquals("よう", stroke("や").to(0f, 30f).to(20f, 30f).up())
-        assertEquals("ふう", stroke("は").to(0f, -30f).to(20f, -30f).up())
-        assertEquals("うう", stroke("あ").to(0f, -30f).to(20f, -30f).up())
+    fun lowBendsAreNotRenboin() {
+        assertEquals("こ", stroke("か").to(0f, 30f).to(25f, 30f).up())
+        assertEquals("こ", stroke("か").to(0f, 30f).to(20f, 30f).up())
+        assertEquals("こ", stroke("か").to(0f, 56f).to(40f, 56f).up())
+        // Even far right below the け cell (where は is): こ, not こう nor a re-aimed け.
+        assertEquals("こ", stroke("か").to(0f, 56f).to(78f, 56f).up())
+        // Only going on up into the け cell makes it こう.
+        assertEquals("こう", stroke("か").to(0f, 56f).to(78f, 56f).to(78f, 0f).up())
+        assertEquals("お", stroke("あ").to(0f, 30f).to(20f, 30f).up())
+        assertEquals("よ", stroke("や").to(0f, 30f).to(20f, 30f).up())
+        assertEquals("く", stroke("か").to(0f, -56f).to(25f, -56f).up())
+        assertEquals("が", stroke("か").to(0f, -30f).to(25f, -30f).up())
+        assertEquals("ば", stroke("は").to(0f, -30f).to(20f, -30f).up())
+        assertEquals("ぁ", stroke("あ").to(0f, -30f).to(20f, -30f).up())
         // Straight left after a down flick is left free for the numbers (Phase 5).
         assertEquals("ほ", stroke("は").to(0f, 30f).to(-20f, 30f).up())
     }
@@ -512,13 +566,19 @@ class TurnEngineTest {
 
     @Test
     fun renboinJustBeforeLiftingIsIgnored() {
-        assertEquals("こ", stroke("か").to(0f, 30f).to(15f, 30f).up(afterMs = 20))
-        assertEquals("こう", stroke("か").to(0f, 30f).to(15f, 30f).up(afterMs = 60))
+        // The け cell is entered on the last point.
+        assertEquals("こ", stroke("か").to(0f, 56f).to(38f, 30f).to(40f, 25f).up(afterMs = 20))
+        assertEquals("こう", stroke("か").to(0f, 56f).to(38f, 30f).to(40f, 25f).up(afterMs = 60))
+        assertEquals("ご", stroke("か").to(0f, 56f).to(39f, 83f).to(40f, 30f).to(40f, 25f).up(afterMs = 20))
+        assertEquals("ごう", stroke("か").to(0f, 56f).to(39f, 83f).to(40f, 30f).to(40f, 25f).up(afterMs = 60))
+        // Crossing ぐ's turn point on the way: a slip gives ぐ back, not く.
+        assertEquals("ぐ", stroke("か").to(0f, -56f).to(-39f, -83f).to(38f, -28f).to(40f, -25f).up(afterMs = 20))
+        assertEquals("ぐう", stroke("か").to(0f, -56f).to(-39f, -83f).to(38f, -28f).to(40f, -25f).up(afterMs = 60))
     }
 
     @Test
     fun renboinOutputsAreKeyCodeSequences() {
-        val s = stroke("か").to(0f, 30f).to(20f, 50f).to(45f, 50f)
+        val s = stroke("か").to(0f, 56f).to(39f, 83f).to(45f, 0f)
         assertEquals(KeyAction.MozcSequence("|[;".map { it.code }.toIntArray()), s.engine.release(s.time + 100).action)
     }
 

@@ -98,7 +98,7 @@ class TurnTablesTest {
             assertTrue(label, root.children.getValue(Dir8.E).children.isEmpty())
             assertTrue(label, root.children.values.none { it.style == GuideStyle.CORNER_MARK })
             assertEquals(label, 3, root.children.getValue(Dir8.W).children.size)
-            assertEquals(label, listOf(Dir8.SE), root.children.getValue(Dir8.N).children.keys.toList())
+            assertEquals(label, listOf(Dir8.E), root.children.getValue(Dir8.N).children.keys.toList())
             assertEquals(label, listOf(Dir8.E), root.children.getValue(Dir8.S).children.keys.toList())
         }
     }
@@ -310,15 +310,15 @@ class TurnTablesTest {
     /** Keys whose う段 and お段 kana take 連母音. */
     private val vowelKeys = listOf("あ", "か", "さ", "た", "な", "は", "ま", "や", "ら")
 
-    /** All 28 outputs, their paths, sectors and key codes (the table of §14.3). */
+    /** All 28 outputs, their places and key codes (the table of §14.3, places per §14.10). */
     @Test
     fun renboinOutputs() {
         val expected = mapOf(
-            // お段: D →E, D →SE →E, D →SW →E
+            // お段: D, then the け cell; D →SE, D →SW, then the け cell
             "おう" to "@;", "こう" to "|;", "そう" to "~;", "とう" to "$;", "のう" to "%;",
             "ほう" to "&;", "もう" to "s;", "よう" to "^;", "ろう" to "z;",
             "ごう" to "|[;", "ぞう" to "~[;", "どう" to "$[;", "ぼう" to "&[;", "ぽう" to "&];",
-            // う段: U →SE, U →W →SE, U →NE →SE
+            // う段: U, then the け cell; U →W, U →NE, then the け cell
             "うう" to ";;", "くう" to "b;", "すう" to "e;", "つう" to "h;", "ぬう" to "k;",
             "ふう" to "n;", "むう" to "q;", "ゆう" to "u;", "るう" to "x;",
             "ぐう" to "b[;", "ずう" to "e[;", "づう" to "h[;", "ぶう" to "n[;", "ぷう" to "n];",
@@ -328,17 +328,14 @@ class TurnTablesTest {
             val root = root(label)
             val o = root.children.getValue(Dir8.S)
             val u = root.children.getValue(Dir8.N)
-            // Plain: お段 right, う段 down-right accepting 290°–10°.
+            // Plain: the place on the right (the け cell) after both the お段 and the う段.
             val ou = o.children.getValue(Dir8.E)
             assertEquals(o.output + "う", ou.output)
-            assertNull(ou.accept)
             found[ou.output] = ou
-            val uu = u.children.getValue(Dir8.SE)
+            val uu = u.children.getValue(Dir8.E)
             assertEquals(u.output + "う", uu.output)
-            assertEquals(TurnEngine.RENBOIN_UP_CENTER_DEG, uu.accept!!.centerDeg, 0.001f)
-            assertEquals(TurnEngine.RENBOIN_UP_HALF_DEG, uu.accept!!.halfDeg, 0.001f)
             found[uu.output] = uu
-            // Voiced / semi-voiced: the same way again below the corner (default sector).
+            // Voiced / semi-voiced: the same place below the corner.
             for ((corner, turn) in listOf(Dir8.SE to Dir8.E, Dir8.SW to Dir8.E)) {
                 val v = o.children[corner] ?: continue
                 if (v.mark == TurnTables.MARK_SMALL) {
@@ -347,10 +344,9 @@ class TurnTablesTest {
                 }
                 val vu = v.children.getValue(turn)
                 assertEquals(v.output + "う", vu.output)
-                assertNull(vu.accept)
                 found[vu.output] = vu
             }
-            for ((corner, turn) in listOf(Dir8.W to Dir8.SE, Dir8.NE to Dir8.SE)) {
+            for ((corner, turn) in listOf(Dir8.W to Dir8.E, Dir8.NE to Dir8.E)) {
                 val v = u.children[corner] ?: continue
                 if (v.mark == TurnTables.MARK_SMALL || v.output == "ゔ") {
                     assertTrue(v.output, v.children.isEmpty())
@@ -358,15 +354,15 @@ class TurnTablesTest {
                 }
                 val vu = v.children.getValue(turn)
                 assertEquals(v.output + "う", vu.output)
-                assertNull(vu.accept)
                 found[vu.output] = vu
             }
         }
         assertEquals(expected.keys, found.keys)
         for ((output, node) in found) {
             assertEquals(output, expected.getValue(output), codes(node))
-            assertEquals(output, GuideStyle.CORNER_MARK, node.style)
+            assertEquals(output, GuideStyle.PLACE_MARK, node.style)
             assertEquals(output, Dir8.E, node.guideAt)
+            assertNull(output, node.accept)
             assertEquals(output, TurnTables.LONG_VOWEL, node.mark)
             assertTrue(output, node.cellMode)
             assertTrue(output, node.children.isEmpty())
@@ -391,26 +387,38 @@ class TurnTablesTest {
         }
     }
 
-    /** Each う段 / お段 node uses distinct directions: corners diagonal, "う" right (§14.2.1). */
+    /** Each う段 / お段 node uses distinct keys: corners diagonal (う段 ゛ left), "う" the right place (§14.10). */
     @Test
     fun noCollisionsInTheUAndODan() {
         assertEquals(setOf(Dir8.SE, Dir8.E), root("か").children.getValue(Dir8.S).children.keys)
         assertEquals(setOf(Dir8.SE, Dir8.SW, Dir8.E), root("は").children.getValue(Dir8.S).children.keys)
-        assertEquals(setOf(Dir8.W, Dir8.SE), root("か").children.getValue(Dir8.N).children.keys)
-        assertEquals(setOf(Dir8.W, Dir8.NE, Dir8.SE), root("は").children.getValue(Dir8.N).children.keys)
-        assertEquals(setOf(Dir8.W, Dir8.NE, Dir8.SE), root("あ").children.getValue(Dir8.N).children.keys)
+        assertEquals(setOf(Dir8.W, Dir8.E), root("か").children.getValue(Dir8.N).children.keys)
+        assertEquals(setOf(Dir8.W, Dir8.NE, Dir8.E), root("は").children.getValue(Dir8.N).children.keys)
+        assertEquals(setOf(Dir8.W, Dir8.NE, Dir8.E), root("あ").children.getValue(Dir8.N).children.keys)
         // Straight left after a down flick stays free for the numbers (Phase 5, §14.9-2).
         for (label in vowelKeys) assertNull(label, root(label).children.getValue(Dir8.S).children[Dir8.W])
     }
 
-    /** "う" is never a cell: the flick grid would take the け quadrant for it (§14.1.3). */
+    /**
+     * "う" is a place mark, never a cell (§14.10): it takes only the け cell of the flick
+     * grid, not the whole quadrant a cell (ゃ) takes, and nothing outside the う段 / お段.
+     */
     @Test
-    fun renboinIsNotACell() {
+    fun renboinIsAPlaceMarkNotACell() {
         for (key in keys.values) {
             val root = key.turnRoot ?: continue
             for (dir in listOf(Dir8.N, Dir8.E, Dir8.S)) {
                 val node = root.children[dir] ?: continue
                 assertTrue("${key.label} $dir", (listOf(node) + descendants(node)).none { it.style == GuideStyle.CELL })
+            }
+            // Place marks are exactly the 連母音, all on the right, below the う段 / お段 only.
+            for ((dir, node) in root.children) {
+                val places = (listOf(node) + descendants(node)).filter { it.style == GuideStyle.PLACE_MARK }
+                if (dir != Dir8.N && dir != Dir8.S) assertTrue("${key.label} $dir", places.isEmpty())
+                for (place in places) {
+                    assertEquals(place.output, TurnTables.LONG_VOWEL, place.mark)
+                    assertEquals(place.output, Dir8.E, place.guideAt)
+                }
             }
         }
     }

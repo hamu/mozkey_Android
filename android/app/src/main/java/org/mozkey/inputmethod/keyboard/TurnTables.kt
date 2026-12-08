@@ -23,9 +23,10 @@ enum class TurnPattern {
      * お段 = down then down-left (SW, §14.9-2). Small kana use the dakuten corner.
      * い段 拗音: ゃ = back right, ゅ = up, ょ = down (cells on the sides of the bubble);
      * then "う" = left after ゅ (NW corner of its cell), down-left after ょ (SW corner).
-     * 連母音 (§11.9 / §14.2): "う" on the right side of the う段 / お段 bubble; お段 = down
-     * then right, う段 = up then down-right (right also accepted); the same way again
-     * after the voiced / semi-voiced corner (ご → right, ぐ / ぷ → down-right).
+     * 連母音 (§14.10): "う" is a place, the right cell in the key's own row (where け is),
+     * after the う段 / お段 kana and after their voiced / semi-voiced corner: こう = down
+     * then slanting up-right, ごう = down, down-right corner, up the right side, ぐう =
+     * up, up-left corner, across to the right.
      */
     ORIGINAL {
         override fun spot(first: Dir8?, slot: TurnSlot): TurnSpot? {
@@ -57,16 +58,8 @@ enum class TurnPattern {
             else -> null
         }
 
-        override fun renboinSpot(first: Dir8?, parent: TurnSlot?): Pair<TurnSpot, Sector?>? = when (first) {
-            Dir8.S -> TurnSpot(Dir8.E, Dir8.E) to null
-            Dir8.N -> if (parent == null) {
-                // Down-right (official figure) and right (the guide) both count, but not the
-                // way back to the middle after a long up flick (≈270°, §14.2.3).
-                TurnSpot(Dir8.SE, Dir8.E) to Sector(TurnEngine.RENBOIN_UP_CENTER_DEG, TurnEngine.RENBOIN_UP_HALF_DEG)
-            } else {
-                // After ぐ / ぷ only the default sector, so that moving back right still undoes ぐ.
-                TurnSpot(Dir8.SE, Dir8.E) to null
-            }
+        override fun renboinPlace(first: Dir8?): Dir8? = when (first) {
+            Dir8.N, Dir8.S -> Dir8.E
             else -> null
         }
     };
@@ -85,12 +78,12 @@ enum class TurnPattern {
     abstract fun longVowelSpot(small: Char): Pair<TurnSpot, Sector>?
 
     /**
-     * 連母音 "う" after a first movement toward [first]: below the plain kana when
-     * [parent] is null, otherwise below the target in that slot (ご, ぽ, ぐ, ぷ). The
-     * move, its guide place and the accepted sector (null = the default); null where
-     * the first direction has no 連母音 (only the う段 and お段 have them).
+     * 連母音 "う" after a first movement toward [first], below the plain kana and below
+     * its voiced / semi-voiced corner (ご, ぽ, ぐ, ぷ): the side of the flick grid whose
+     * cell, in the key's own row, selects it by place ([GuideStyle.PLACE_MARK], design
+     * notes §14.10); null where the first direction has no 連母音 (only the う段 and お段).
      */
-    abstract fun renboinSpot(first: Dir8?, parent: TurnSlot?): Pair<TurnSpot, Sector?>?
+    abstract fun renboinPlace(first: Dir8?): Dir8?
 }
 
 /**
@@ -109,8 +102,8 @@ enum class TurnPattern {
  * The whole い段 subtree is judged with the cell rules ([TurnNode.cellMode]).
  *
  * Phase 4 (連母音・外来音, design notes §14): the う段 / お段 kana of [RENBOIN_BASES] get
- * "う" on the right side of their bubble, also below their voiced / semi-voiced corner
- * targets (not below ゔ or small kana). [EXTRAS] adds the few 外来音 (てぃ, でぃ) on
+ * "う" as a place on the right of the guide (the け cell, §14.10), also below their
+ * voiced / semi-voiced corner targets (not below ゔ or small kana). [EXTRAS] adds the few 外来音 (てぃ, でぃ) on
  * directions left free. Every first direction with targets is judged with the cell
  * rules, so the う段 / え段 / お段 follow the same rules as the い段 (§14.4.5 (a)).
  *
@@ -226,7 +219,7 @@ object TurnTables {
                 kana,
                 when {
                     youon != null -> cellChildren(kana, dir, youon, pattern)
-                    pattern.renboinSpot(dir, null) != null -> vowelChildren(kana, dir, pattern)
+                    pattern.renboinPlace(dir) != null -> vowelChildren(kana, dir, pattern)
                     else -> turnChildren(kana, dir, pattern, cellMode = true)
                 },
             )
@@ -298,7 +291,7 @@ object TurnTables {
                 target.output.single() in FlickCodes.DAKUTEN_PAIRS ||
                     target.output.single() in FlickCodes.HANDAKUTEN_PAIRS
                 )
-            val below = if (hasRenboin && voiced) renboin(target.output, first, target.slot, pattern) else null
+            val below = if (hasRenboin && voiced) renboin(target.output, first, pattern) else null
             result[spot.turn] = TurnNode(
                 output = target.output,
                 action = KeyAction.MozcSequence(codes),
@@ -310,7 +303,7 @@ object TurnTables {
             )
         }
         if (hasRenboin) {
-            renboin(kana.toString(), first, null, pattern)?.let { (dir, node) ->
+            renboin(kana.toString(), first, pattern)?.let { (dir, node) ->
                 if (dir !in result) result[dir] = node // the tests check there are no collisions
             }
         }
@@ -318,22 +311,21 @@ object TurnTables {
     }
 
     /**
-     * The 連母音 [base] + "う" below [base] (slot [parent], null = the plain kana): a
-     * corner mark, drawn on the right side of the frame (never a [GuideStyle.CELL], which
-     * the flick grid would take for a place, §14.1.3).
+     * The 連母音 [base] + "う" below [base]: a [GuideStyle.PLACE_MARK] keyed by the side
+     * of its place (the け cell, design notes §14.10), chosen by place and never by
+     * turning; the guide draws it on the right side of the guide, in the key's row.
      */
-    private fun renboin(base: String, first: Dir8, parent: TurnSlot?, pattern: TurnPattern): Pair<Dir8, TurnNode>? {
-        val (spot, sector) = pattern.renboinSpot(first, parent) ?: return null
+    private fun renboin(base: String, first: Dir8, pattern: TurnPattern): Pair<Dir8, TurnNode>? {
+        val side = pattern.renboinPlace(first) ?: return null
         val output = base + LONG_VOWEL
         val codes = FlickCodes.encode(output) ?: return null
-        return spot.turn to TurnNode(
+        return side to TurnNode(
             output = output,
             action = KeyAction.MozcSequence(codes),
             mark = LONG_VOWEL,
-            style = GuideStyle.CORNER_MARK,
-            guideAt = spot.corner,
+            style = GuideStyle.PLACE_MARK,
+            guideAt = side,
             cellMode = true,
-            accept = sector,
         )
     }
 
