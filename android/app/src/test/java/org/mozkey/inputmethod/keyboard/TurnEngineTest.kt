@@ -214,33 +214,76 @@ class TurnEngineTest {
         assertEquals("ぎ", stroke("か").to(-60f, 28f).to(-75f, 48f).up())
     }
 
-    /** ゃ only after the lock; before it, moving back is the tap (§13.2.1-3, §13.9-2). */
+    /**
+     * ゃ is a place, not a lock (design notes §13.10): along the left–right line the
+     * finger chooses by position — き on the left, the tap in the middle, きゃ only once
+     * it has swiped all the way over to the right side.
+     */
     @Test
-    fun smallYaNeedsTheLock() {
-        // Short left flick (pivot 30 < 18 + 14.4) and back: the tap.
-        assertEquals("か", stroke("か").to(-30f, 0f).to(0f, 0f).up())
-        // Long left flick and back: ゃ.
-        assertEquals("きゃ", stroke("か").to(-40f, 0f).to(0f, 0f).up())
-        // After the lock, swinging far right does not re-aim to け.
-        assertEquals("きゃ", stroke("か").to(-40f, 0f).to(40f, 0f).up())
-        // The lock does not stop the other cells.
-        assertEquals("きょ", stroke("か").to(-40f, 0f).to(-30f, 0f).to(-30f, 25f).up())
+    fun smallYaIsReachedBySwipingAllTheWayRight() {
+        assertEquals("きゃ", stroke("か").to(-30f, 0f).to(30f, 0f).up())
+        assertEquals("きゃ", stroke("か").to(-50f, 0f).to(40f, 0f).up())
+        assertEquals("しゃ", stroke("さ").to(-30f, 0f).to(30f, 0f).up())
+        assertEquals("ひゃ", stroke("は").to(-30f, 0f).to(30f, 0f).up())
+        // Moving right only a little is not ゃ: still き, or the tap once in the middle.
+        assertEquals("き", stroke("か").to(-50f, 0f).to(-30f, 0f).up())
+        assertEquals("き", stroke("か").to(-30f, 0f).to(-20f, 0f).up())
+        assertEquals("か", stroke("か").to(-50f, 0f).to(-10f, 0f).up())
+        assertEquals("か", stroke("か").to(-50f, 0f).to(10f, 0f).up())
+    }
+
+    /** Regression (§13.10): a long left flick then down is きょ, never きゃ. */
+    @Test
+    fun longLeftFlickThenDownIsKyo() {
+        // Longer than the former lock distance (18 + 14.4).
+        assertEquals("きょ", stroke("か").to(-50f, 0f).to(-50f, 25f).up())
+        assertEquals("きょ", stroke("か").to(-40f, 0f).to(-40f, 25f).up())
+        // The thumb drifts right before going down (this used to select ゃ).
+        assertEquals("きょ", stroke("か").to(-50f, 0f).to(-36f, 4f).to(-36f, 25f).up())
+        assertEquals("きょ", stroke("か").to(-50f, 0f).to(-38f, 25f).up())
+        assertEquals("きゅ", stroke("か").to(-50f, 0f).to(-36f, -4f).to(-36f, -25f).up())
+    }
+
+    /** Regression (§13.10): a long left flick moved back to the middle is the tap. */
+    @Test
+    fun longLeftFlickBackToTheMiddleIsTheTap() {
+        assertEquals("か", stroke("か").to(-50f, 0f).to(0f, 0f).up())
+        assertEquals("か", stroke("か").to(-40f, 0f).to(0f, 0f).up())
+        assertEquals("か", stroke("か").to(-80f, 0f).to(3f, -2f).up())
+        assertEquals("は", stroke("は").to(-50f, 0f).to(0f, 0f).up())
     }
 
     @Test
-    fun lockState() {
-        val ka = keys.getValue("か").turnRoot!!
-        val ki = ka.children.getValue(Dir8.W)
-        val kya = ki.children.getValue(Dir8.E)
-        val short = stroke("か").to(-30f, 0f)
-        assertEquals(false, short.engine.locked)
-        assertEquals(true, short.engine.waitsForLock(kya))
-        assertEquals(false, short.engine.waitsForLock(ki.children.getValue(Dir8.S)))
-        val long = stroke("か").to(-40f, 0f)
-        assertEquals(true, long.engine.locked)
-        assertEquals(false, long.engine.waitsForLock(kya))
-        // Without a ゃ there is nothing to lock: い (あ行) still goes back to the tap.
+    fun smallYaCanBeLeftAgain() {
+        // From ゃ back to the middle = tap, back to the left = き, right again = ゃ.
+        assertEquals("か", stroke("か").to(-30f, 0f).to(30f, 0f).to(0f, 0f).up())
+        assertEquals("き", stroke("か").to(-30f, 0f).to(30f, 0f).to(-30f, 0f).up())
+        assertEquals("きゃ", stroke("か").to(-30f, 0f).to(30f, 0f).to(0f, 0f).to(30f, 0f).up())
+        // From the middle, leaving another way forgets き: up is く as usual.
+        assertEquals("く", stroke("か").to(-30f, 0f).to(0f, 0f).to(0f, -30f).up())
+        // ゃ holds only on the right side: moving on up into く's area re-aims, as flicks do.
+        assertEquals("く", stroke("か").to(-30f, 0f).to(30f, 0f).to(0f, -40f).up())
+        assertEquals("きゃ", stroke("か").to(-30f, 0f).to(30f, 0f).to(40f, -20f).up())
+    }
+
+    @Test
+    fun smallYaWhenTheMiddleIsSkipped() {
+        // Sparse touch points can jump over the tap box; the far side is still ゃ, not け.
+        val s = stroke("か").to(-30f, 0f)
+        s.engine.move(30f, 0f, s.time + 8)
+        assertEquals("きゃ", s.engine.release(s.time + 108).output)
+        val back = stroke("か").to(-30f, 0f).to(30f, 0f)
+        back.engine.move(-30f, 0f, back.time + 8)
+        assertEquals("き", back.engine.release(back.time + 108).output)
+    }
+
+    @Test
+    fun withoutSmallYaTheFarSideReaims() {
+        // い (あ行) has no ゃ: left then far right re-aims to え, as before.
+        assertEquals("え", stroke("あ").to(-30f, 0f).to(30f, 0f).up())
         assertEquals("あ", stroke("あ").to(-40f, 0f).to(0f, 0f).up())
+        // Other rows are untouched: right then far left re-aims to き.
+        assertEquals("き", stroke("か").to(30f, 0f).to(-30f, 0f).up())
     }
 
     /** 拗長音: three segments; "う" after ょ is down-left, but it is not ゛ (§13.2.1-4). */

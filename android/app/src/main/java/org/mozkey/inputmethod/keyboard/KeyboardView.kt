@@ -423,7 +423,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
         val anchorIndex = path.indexOf(anchorNode)
         if (anchorNode.cellMode) {
-            drawCellGuide(canvas, turn, path, anchorIndex, rect.height())
+            drawCellGuide(canvas, path, anchorIndex, rect.height())
             return
         }
         val next = path.getOrNull(anchorIndex + 1)
@@ -443,7 +443,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      * so that marks stay on top. Siblings and the children of ancestors are not
      * shown, so "う" after ょ and the ゛ of き are never on screen together.
      */
-    private fun drawCellGuide(canvas: Canvas, turn: TurnEngine, path: List<TurnNode>, anchorIndex: Int, keyHeight: Float) {
+    private fun drawCellGuide(canvas: Canvas, path: List<TurnNode>, anchorIndex: Int, keyHeight: Float) {
         val current = path.last()
         // Pass 1: cells.
         for (i in anchorIndex + 1 until path.size) {
@@ -457,7 +457,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             if (child.style != GuideStyle.CELL) continue
             val side = child.guideAt ?: continue
             turnCellRect(turnAnchorRect, side, keyHeight, guideCell)
-            drawTurnBubble(canvas, guideCell, child.mark, false, keyHeight, dimmed = turn.waitsForLock(child))
+            drawTurnBubble(canvas, guideCell, child.mark, false, keyHeight)
         }
         // Pass 2: corner marks, on the rectangle of their parent.
         guideParent.set(turnAnchorRect)
@@ -533,27 +533,11 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         if (out.right > width) out.offset(width - out.right, 0f)
     }
 
-    /** [dimmed]: drawn at 40% opacity (a target that cannot be selected yet, ゃ before the lock). */
-    private fun drawTurnBubble(
-        canvas: Canvas,
-        r: RectF,
-        label: String,
-        selected: Boolean,
-        keyHeight: Float,
-        dimmed: Boolean = false,
-    ) {
-        val alpha = if (dimmed) DIMMED_ALPHA else 255
+    private fun drawTurnBubble(canvas: Canvas, r: RectF, label: String, selected: Boolean, keyHeight: Float) {
         keyPaint.color = if (selected) theme.accent else theme.key
-        keyPaint.alpha = keyPaint.alpha * alpha / 255
         canvas.drawRoundRect(r, corner, corner, keyPaint)
-        if (!selected) {
-            val outlineAlpha = outlinePaint.alpha
-            outlinePaint.alpha = outlineAlpha * alpha / 255
-            canvas.drawRoundRect(r, corner, corner, outlinePaint)
-            outlinePaint.alpha = outlineAlpha
-        }
+        if (!selected) canvas.drawRoundRect(r, corner, corner, outlinePaint)
         labelPaint.color = if (selected) theme.onAccent else theme.text
-        labelPaint.alpha = labelPaint.alpha * alpha / 255
         val base = minOf(keyHeight * 0.42f, r.height() * 0.62f)
         labelPaint.textSize = base
         val maxWidth = r.width() - dp(6f)
@@ -799,7 +783,6 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     /** Feeds the batched (historical) points first, so fast turns are not missed. */
     private fun moveTurn(event: MotionEvent, index: Int, touch: ActiveTouch, turn: TurnEngine) {
         var changed = false
-        val wasLocked = turn.locked
         for (h in 0 until event.historySize) {
             changed = turn.move(
                 event.getHistoricalX(index, h), event.getHistoricalY(index, h), event.getHistoricalEventTime(h),
@@ -809,9 +792,6 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         if (changed) {
             touch.direction = if (turn.atRoot) -1 else TURN_OFF_CENTER
             if (!turn.atRoot) timer.removeCallbacks(longPressRunnable)
-            invalidate()
-        } else if (turn.locked != wasLocked) {
-            // The guide shows ゃ at full strength once it can be selected.
             invalidate()
         }
     }
@@ -862,8 +842,5 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
         /** [ActiveTouch.direction] of a turn flick touch that has left the center. */
         private const val TURN_OFF_CENTER = 4
-
-        /** Opacity (of 255) of a turn guide target that cannot be selected yet. */
-        private const val DIMMED_ALPHA = 102
     }
 }
