@@ -404,9 +404,10 @@ class TurnEngineTest {
         // ゃ is a place after ぎ too (§13.11): all the way right; a short move right stays ぎ.
         assertEquals("ぎゃ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(40f, 0f).up())
         assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 20f).up())
-        assertEquals("ぎょう", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, 45f).to(-65f, 60f).up())
+        // ょ after ぎ only where こ is (§13.13), then "う" down-left.
+        assertEquals("ぎょう", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).to(-15f, 71f).up())
         assertEquals("ぎゅう", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, -5f).to(-70f, -5f).up())
-        assertEquals("じょ", stroke("さ").to(-30f, 0f).to(-50f, 20f).to(-50f, 45f).up())
+        assertEquals("じょ", stroke("さ").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).up())
         assertEquals("ぢゃ", stroke("た").to(-30f, 0f).to(-50f, 20f).to(40f, 0f).up())
         assertEquals("ぴょう", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-50f, 5f).to(-65f, 20f).up())
     }
@@ -445,6 +446,40 @@ class TurnEngineTest {
         assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).to(-50f, 20f).up())
         assertEquals("ぎゅ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).to(0f, -56f).up())
         assertEquals("ぴゅ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(0f, -56f).up())
+    }
+
+    // ---- §13.13 (android-build-18): below a corner, the cell's rectangle -------------
+
+    /** Regression: ぎ, then a little down, stays ぎ (it used to be ぎょ by turning down). */
+    @Test
+    fun voicedCornerThenALittleDownStaysTheCorner() {
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, 35f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, 45f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-45f, 45f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-40f, 50f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-41f, 11f).to(-41f, 40f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-45f, 25f).to(-40f, 60f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, 80f).up())
+        assertEquals("じ", stroke("さ").to(-30f, 0f).to(-50f, 20f).to(-50f, 45f).up())
+        assertEquals("び", stroke("は").to(-30f, 0f).to(-50f, 20f).to(-50f, 45f).up())
+        assertEquals("ぢ", stroke("た").to(-30f, 0f).to(-50f, 20f).to(-50f, 45f).up())
+        // ぴ is the mirror image: a little up is not ぴゅ.
+        assertEquals("ぴ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-50f, -45f).up())
+        // Down, then right, but not yet below the key itself.
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, 40f).to(-25f, 40f).up())
+    }
+
+    /** ぎ, then right along the bottom to below the key (where こ is) = ぎょ. */
+    @Test
+    fun voicedCornerThenRightBelowTheKeyIsGyo() {
+        assertEquals("ぎょ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, 40f).to(0f, 40f).up())
+        assertEquals("ぎょ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, 40f).to(-15f, 40f).up())
+        assertEquals("ぎょ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 35f).up())
+        assertEquals("じょ", stroke("さ").to(-30f, 0f).to(-50f, 20f).to(-50f, 40f).to(0f, 40f).up())
+        assertEquals("びょ", stroke("は").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).up())
+        assertEquals("ぎょう", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, 40f).to(0f, 40f).to(-15f, 55f).up())
+        assertEquals("ぴゃ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(40f, 0f).up())
+        assertEquals("ぴょ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(0f, 56f).up())
     }
 
     /** ゃ after ぎ needs where け is too; crossing the tap box on the way keeps ぎ in mind. */

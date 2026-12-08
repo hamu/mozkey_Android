@@ -39,8 +39,9 @@ import kotlin.math.hypot
  * flick grid around the touch-down point, up = ゅ, right = ゃ, down = ょ, as the plain
  * flick quadrants; passing the middle keeps the state, only lifting there is the tap
  * (see [stepCell]). Below the corners ぎ じ ぢ び ぴ a cell is entered only on the cell
- * itself, where こ / く / け are, not anywhere in its quadrant (design notes §13.12,
- * [inCell]), so a short move right from ぎ stays ぎ. The 連母音 "う" of the う段 / お段 ([GuideStyle.PLACE_MARK], design
+ * itself, the rectangle where こ / く / け are, not anywhere in its quadrant (design
+ * notes §13.12, §13.13, [inCell]), and the cell on the corner's own side (ょ below ぎ)
+ * is never taken by turning, so a short move right or down from ぎ stays ぎ. The 連母音 "う" of the う段 / お段 ([GuideStyle.PLACE_MARK], design
  * notes §14.10, §14.11) is a place too: the right column of that grid, from the key's
  * own row (where け is) on away from the first direction, reached from こ / く or
  * from the corners ご ぐ ぽ ぷ. The digits (Phase 5, design notes §16.2) are the mirror
@@ -256,7 +257,8 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      *  5. select a child: the offset from the pivot is at least the turn distance,
      *     bends at least [CELL_BEND_DEG] from the heading and lies in the child's
      *     sector (on a node with cells not the cell opposite the first direction, ゃ:
-     *     that one is only a place, rule 2),
+     *     that one is only a place, rule 2; below a corner not the cell on the
+     *     corner's own side either, ょ below ぎ, §13.13),
      *  6. deeper segments: moving back nearly opposite = parent (as the plain rules),
      *  7. first segment: re-aim the first direction (as the plain rules).
      *
@@ -355,6 +357,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
             if (angleDiff(angleOf(vx, vy), h) >= CELL_BEND_DEG && !seg.cooling) {
                 val picked = if (anchor) {
                     pickCell(seg.node, firstDir, vx, vy, allowReverse = false)
+                        ?.takeUnless { isCornerSideCell(seg.node, dir, it) }
                 } else {
                     pickCell(seg.node, dir, vx, vy, allowReverse = !first)
                 }
@@ -573,19 +576,30 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
     private fun isCorner(node: TurnNode): Boolean = node.style == GuideStyle.CORNER_MARK
 
     /**
-     * On the cell of the key's flick grid on [side] (design notes §13.12): past the
-     * key's edge on that side (half a key height from the touch-down point) and within
-     * 45° of straight out from the middle of that edge. So ぎょ needs the finger down
-     * where こ is (below the key, not off to the left of it), ぎゅ up where く is and
-     * ぎゃ out where け is. With the key size unknown, the whole quadrant.
+     * On the cell of the key's flick grid on [side] (design notes §13.12, §13.13): the
+     * cell's rectangle, past the key's edge on that side (half a key height from the
+     * touch-down point) and within the band of the key's own column / row
+     * ([CELL_BAND_FACTOR] × the key height either way). So ぎょ needs the finger below
+     * the key itself, where こ is: from the corner straight down stays in the left
+     * column (ぎ), only going right to below the key gives ぎょ. Likewise ぎゅ up where
+     * く is and ぎゃ out where け is. With the key size unknown, the whole quadrant.
      */
     private fun inCell(side: Dir8, dx: Float, dy: Float): Boolean {
         val half = thresholds.keyHeight / 2f
         if (!half.isFinite()) return true
         val along = dx * side.dx + dy * side.dy
         val across = abs(dx * side.dy - dy * side.dx)
-        return along - half >= across
+        return along >= half && across < thresholds.keyHeight * CELL_BAND_FACTOR
     }
+
+    /**
+     * Below a corner (§13.13) the cell on the corner's own side (ょ below ぎ, ゅ below
+     * ぴ) is a place only, never taken by turning: the corner already lies on that
+     * side, so a short move that way from it would be a turn toward the cell.
+     */
+    private fun isCornerSideCell(node: TurnNode, cornerDir: Dir8, key: Dir8): Boolean =
+        isCorner(node) && node.children[key]?.style == GuideStyle.CELL &&
+            key.dx == 0f && key.dy * cornerDir.dy > 0f
 
     /**
      * The place of a 連母音 "う" on [side] (the right; the left for a digit, §16.2.1)
@@ -725,6 +739,14 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
          * straight on; it is also the least bend that selects a cell or corner.
          */
         const val CELL_BEND_DEG = 25f
+
+        /**
+         * Below a corner (§13.13): half the width of the band of the key's own column
+         * (row for ゃ) a cell is entered in, × the key height. The guide draws the cell
+         * 0.6 × the key height wide; a little more is accepted, but not as far out as
+         * the corner (ぎ, then a short move right or down stays ぎ).
+         */
+        const val CELL_BAND_FACTOR = 0.4f
 
         /** Cell rules: back within this × turn distance of where the turn happened = parent. */
         const val BACK_FACTOR = 0.5f
