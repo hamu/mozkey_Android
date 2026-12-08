@@ -122,8 +122,9 @@ class TurnEngineTest {
     fun turnTowardNoTargetIsIgnored() {
         // い (あ行) has no target above it.
         assertEquals("い", stroke("あ").to(-30f, 0f).to(-30f, -20f).up())
-        // け has no target above it.
-        assertEquals("け", stroke("か").to(30f, 0f).to(30f, -20f).up())
+        // け has no target above it. (Stays clear of が's diagonal sector, 45° ± 15°,
+        // so the first direction is not re-aimed.)
+        assertEquals("け", stroke("か").to(40f, 0f).to(40f, -20f).up())
     }
 
     @Test
