@@ -41,7 +41,10 @@ import kotlin.math.hypot
  * (see [stepCell]). Below the corners ぎ じ ぢ び ぴ a cell is entered only on the cell
  * itself, the rectangle where こ / く / け are, not anywhere in its quadrant (design
  * notes §13.12, §13.13, [inCell]), and the cell on the corner's own side (ょ below ぎ)
- * is never taken by turning, so a short move right or down from ぎ stays ぎ. The 連母音 "う" of the う段 / お段 ([GuideStyle.PLACE_MARK], design
+ * is never taken by turning, so a short move right or down from ぎ stays ぎ. Once on
+ * such a corner the finger never falls back to き on the way: き only while back in
+ * き's own cell, and leaving that cell gives ぎ (or ぎゅ …) again (design notes §13.14,
+ * [stepFromParent]). The 連母音 "う" of the う段 / お段 ([GuideStyle.PLACE_MARK], design
  * notes §14.10, §14.11) is a place too: the right column of that grid, from the key's
  * own row (where け is) on away from the first direction, reached from こ / く or
  * from the corners ご ぐ ぽ ぷ. The digits (Phase 5, design notes §16.2) are the mirror
@@ -87,6 +90,13 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
          * entered, so its heading is the way the finger came in.
          */
         val byPosition: Boolean = false,
+        /**
+         * The heading in degrees when it is not from the origin to the pivot: a corner
+         * with cells taken back from its parent's cell (§13.14) keeps the way it was
+         * turned into, though its pivot starts over where the finger left that cell.
+         * NaN where unused.
+         */
+        val fixedHeading: Float = Float.NaN,
     )
 
     /** A turn or undo, with the state just before it (for the release rollback). */
@@ -127,6 +137,14 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      */
     private var passAnchor: List<Segment>? = null
 
+    /**
+     * The stack of a corner with cells (ぎ じ ぢ び ぴ) while the finger is back in its
+     * parent's cell (design notes §13.14, [inParentCell]): the parent (き) is selected,
+     * so lifting there gives き, but leaving the cell again gives the corner back (or
+     * its cell, where the finger is on one), never the parent's own cells (きゅ).
+     */
+    private var parentAnchor: List<Segment>? = null
+
     /** Nodes from the root to the current one. */
     fun path(): List<TurnNode> = if (stack.isEmpty()) listOf(root) else stack.map { it.node }
 
@@ -135,6 +153,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         events.clear()
         tapAnchor = null
         passAnchor = null
+        parentAnchor = null
         stack.add(Segment(root, null, x, y, x, y, cooling = false))
         downX = x
         downY = y
@@ -154,6 +173,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         lastX = x
         lastY = y
         val before = node
+        if (parentAnchor != null && stepFromParent(x, y, time)) return node !== before
         if (depth == 0 && tapAnchor != null && stepFromTap(x, y, time)) return node !== before
         if (depth >= 1 && stack.last().node.cellMode) stepCell(x, y, time) else step(x, y, time)
         return node !== before
@@ -250,16 +270,19 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      *  2. on a node with cells: in another quadrant of the key's flick grid (as the
      *     plain flick: up, right, down) that holds a cell = that cell (ゅ, ゃ, ょ),
      *     other first segments: back near the touch-down point = tap,
+     *  2b. on a corner with cells (ぎ): back in the parent's cell = parent, while there
+     *     only ([inParentCell], [stepFromParent], §13.14),
      *  3. advance the pivot (within [CELL_BEND_DEG] of the heading and [BEND_DEG] of
      *     the segment direction),
      *  4. deeper segments: back within [BACK_FACTOR] × turn of where the turn happened
-     *     = parent,
+     *     = parent (not on a corner with cells: rule 2b instead),
      *  5. select a child: the offset from the pivot is at least the turn distance,
      *     bends at least [CELL_BEND_DEG] from the heading and lies in the child's
      *     sector (on a node with cells not the cell opposite the first direction, ゃ:
      *     that one is only a place, rule 2; below a corner not the cell on the
      *     corner's own side either, ょ below ぎ, §13.13),
-     *  6. deeper segments: moving back nearly opposite = parent (as the plain rules),
+     *  6. deeper segments: moving back nearly opposite = parent (as the plain rules; not
+     *     on a corner with cells, whose way to ゅ / ょ runs opposite to it),
      *  7. first segment: re-aim the first direction (as the plain rules).
      *
      * So after a left flick the key's own flick grid stands for the cells: the finger
@@ -326,6 +349,15 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
             return
         }
 
+        // 2b. A corner with cells (ぎ) is left for its parent (き) only in the parent's
+        //     cell, and only while the finger is there (§13.14); not by coming near
+        //     where the turn happened (rules 4 and 6 do not apply to it).
+        val cellCorner = !first && isCellCorner(seg.node)
+        if (cellCorner && inParentCell(seg, firstDir, dx, dy, y, entering = true)) {
+            toParent(x, y, time)
+            return
+        }
+
         // 3. Advance the pivot while the finger keeps going the way it has been going.
         val ox = if (first) downX else seg.originX
         val oy = if (first) downY else seg.originY
@@ -336,14 +368,17 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         ) {
             val advanced = (x - seg.startX) * dir.dx + (y - seg.startY) * dir.dy
             val cooling = seg.cooling && advanced < t.turn * COOLDOWN_FACTOR
-            seg = Segment(seg.node, dir, x, y, seg.startX, seg.startY, cooling, seg.originX, seg.originY)
+            seg = Segment(
+                seg.node, dir, x, y, seg.startX, seg.startY, cooling, seg.originX, seg.originY,
+                fixedHeading = seg.fixedHeading,
+            )
             stack[stack.lastIndex] = seg
             // Going on the parent's own way after an undo: the corner is left for good.
             passAnchor = null
         }
 
         // 4. Back to the parent by returning to where the turn happened.
-        if (!first && hypot(x - ox, y - oy) < BACK_FACTOR * t.turn) {
+        if (!first && !cellCorner && hypot(x - ox, y - oy) < BACK_FACTOR * t.turn) {
             undo(x, y, time)
             return
         }
@@ -374,7 +409,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
                 }
             }
             // 6. Undo by moving back nearly opposite, as with the plain rules.
-            if (!first && angleBetween(vx, vy, dir) >= REVERSE_DEG) {
+            if (!first && !cellCorner && angleBetween(vx, vy, dir) >= REVERSE_DEG) {
                 undo(x, y, time)
                 return
             }
@@ -514,6 +549,74 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
         return false
     }
 
+    /**
+     * In the parent's cell after a corner with cells ([parentAnchor], §13.14): staying
+     * there keeps the parent (true). Leaving it gives the corner back: on one of the
+     * corner's cells that cell, in the tap box the tap (remembering the corner, as
+     * from the corner itself), anywhere else the corner. The parent's own cells are
+     * never chosen from here ("once ぎ, no need to go back to き").
+     */
+    private fun stepFromParent(x: Float, y: Float, time: Long): Boolean {
+        val saved = parentAnchor ?: return false
+        if (depth != 1) {
+            parentAnchor = null
+            return false
+        }
+        val dx = x - downX
+        val dy = y - downY
+        val corner = saved.last()
+        val firstDir = saved[1].dir ?: return false
+        if (inParentCell(corner, firstDir, dx, dy, y, entering = false)) return true
+        parentAnchor = null
+        stack.clear()
+        stack.addAll(saved)
+        if (inTapBox(dx, dy)) {
+            toTap() // not recorded, as coming back to the tap is not
+            return true
+        }
+        record(time) // rolled back, this is the parent again
+        val cell = placeAt(corner.node, firstDir, dx, dy)
+        if (cell != null) {
+            pushPositionCell(cell, x, y)
+        } else {
+            // Starting over here, so the way out is not a turn yet (ぎ, then a little
+            // up-right past き's cell stays ぎ), but bends still measured from the corner's way.
+            stack[stack.lastIndex] = Segment(
+                corner.node, corner.dir, x, y, x, y, cooling = false, corner.originX, corner.originY,
+                fixedHeading = heading(corner, corner.originX, corner.originY),
+            )
+        }
+        return true
+    }
+
+    /** Leaves the corner with cells for its parent, remembering it in [parentAnchor]. */
+    private fun toParent(x: Float, y: Float, time: Long) {
+        record(time)
+        parentAnchor = ArrayList(stack)
+        stack.removeAt(stack.lastIndex)
+        stack[stack.lastIndex] = restart(stack.last(), x, y)
+    }
+
+    /** A corner with cells below it (ぎ じ ぢ び ぴ under the い段, §13.14). */
+    private fun isCellCorner(node: TurnNode): Boolean =
+        isCorner(node) && node.children.values.any { it.style == GuideStyle.CELL }
+
+    /**
+     * Back in the parent's cell from the corner [corner] (§13.14): the parent's
+     * quadrant of the flick grid outside the tap box, on the cell itself ([inCell]: left
+     * of the key, in its row, where き is), and back up to the row where the turn
+     * happened (down to it for ぴ above): within [PARENT_ROW_FACTOR] × turn of that row
+     * on the corner's side when [entering], [BACK_FACTOR] × turn when staying, so the
+     * corner itself, farther beyond the row, is not in it.
+     */
+    private fun inParentCell(corner: Segment, firstDir: Dir8, dx: Float, dy: Float, y: Float, entering: Boolean): Boolean {
+        val dir = corner.dir ?: return false
+        if (inTapBox(dx, dy) || quadrant(dx, dy) != firstDir || !inCell(firstDir, dx, dy)) return false
+        val side = if (dir.dy > 0f) 1f else -1f
+        val limit = (if (entering) PARENT_ROW_FACTOR else BACK_FACTOR) * thresholds.turn
+        return (y - corner.originY) * side <= limit
+    }
+
     /** Selects the tap, remembering the current stack for [stepFromTap]. */
     private fun toTap() {
         tapAnchor = ArrayList(stack)
@@ -533,7 +636,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
 
     /** [seg] starting over from (x, y), as after an undo. */
     private fun restart(seg: Segment, x: Float, y: Float) =
-        Segment(seg.node, seg.dir, x, y, x, y, cooling = false, seg.originX, seg.originY, seg.byPosition)
+        Segment(seg.node, seg.dir, x, y, x, y, cooling = false, seg.originX, seg.originY, seg.byPosition, seg.fixedHeading)
 
     private fun inTapBox(dx: Float, dy: Float): Boolean = abs(dx) < thresholds.flick && abs(dy) < thresholds.flick
 
@@ -651,6 +754,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
 
     /** Direction the segment actually went: from its origin to its pivot (its own direction if too short). */
     private fun heading(seg: Segment, ox: Float, oy: Float): Float {
+        if (!seg.fixedHeading.isNaN()) return seg.fixedHeading
         val hx = seg.pivotX - ox
         val hy = seg.pivotY - oy
         if (hx.isNaN() || hy.isNaN() || hypot(hx, hy) < 1e-3f) return seg.dir?.angle ?: 0f
@@ -750,6 +854,14 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
 
         /** Cell rules: back within this × turn distance of where the turn happened = parent. */
         const val BACK_FACTOR = 0.5f
+
+        /**
+         * Below a corner with cells (§13.14): the parent's cell is entered within this ×
+         * turn distance of the row where the turn happened, toward the corner (left
+         * again beyond [BACK_FACTOR] × turn). Less than the corner lies off that row
+         * after a level left flick (at least turn × sin [CELL_BEND_DEG] ≈ 0.42 × turn).
+         */
+        const val PARENT_ROW_FACTOR = 0.25f
 
         /** Half width of the sector that accepts "う" after a small ゅ/ょ. */
         const val LONG_VOWEL_HALF_DEG = 50f

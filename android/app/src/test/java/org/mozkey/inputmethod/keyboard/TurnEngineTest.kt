@@ -506,6 +506,71 @@ class TurnEngineTest {
         assertEquals("きゅ", stroke("か").to(-30f, 0f).to(-30f, 25f).to(-30f, 2f).to(-30f, -25f).up())
     }
 
+    // ---- §13.14 (android-build-19): once ぎ, never back to き on the way ---------------
+
+    /** Regression: ぎ, then a little up-right (past where the turn happened) stays ぎ, never きゅ. */
+    @Test
+    fun voicedCornerThenALittleUpRightStaysTheCorner() {
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-42f, 12f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-38f, 8f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-45f, 15f).to(-35f, 5f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 0f).to(-25f, -12f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 0f).to(-28f, -22f).up())
+        assertEquals("じ", stroke("さ").to(-30f, 0f).to(-50f, 20f).to(-30f, 0f).to(-25f, -12f).up())
+        // ぴ is the mirror image: a little down-right is not ひょ.
+        assertEquals("ぴ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-38f, -8f).up())
+        assertEquals("ぴ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-30f, 0f).to(-25f, 12f).up())
+    }
+
+    /** ぎ, then up-right on to where く is = ぎゅ, also through where the turn happened. */
+    @Test
+    fun voicedCornerThroughTheTurnPointToTheKuCellIsGyu() {
+        assertEquals("ぎゅ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 0f).to(0f, -56f).up())
+        assertEquals("ぎゅ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-35f, -5f).to(-5f, -45f).up())
+        assertEquals("ぎゅ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, -10f).to(-10f, -40f).up())
+        assertEquals("ぎゅ", stroke("か").to(-50f, 0f).to(-65f, 20f).to(-50f, 0f).to(0f, -56f).up())
+        assertEquals("ぎゅ", stroke("か").to(-30f, 0f).to(-45f, 15f).to(0f, -40f).up())
+        assertEquals("ぎゅう", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 0f).to(0f, -56f).to(-25f, -56f).up())
+        assertEquals("びゅ", stroke("は").to(-30f, 0f).to(-50f, 20f).to(-30f, 0f).to(0f, -56f).up())
+        assertEquals("ぢゅ", stroke("た").to(-30f, 0f).to(-50f, 20f).to(-30f, 0f).to(0f, -56f).up())
+        // The other cells too: not きゃ / きょ.
+        assertEquals("ぎゃ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 0f).to(40f, 0f).up())
+        assertEquals("ぎょ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 0f).to(0f, 56f).up())
+    }
+
+    /** ぴ, then down-right on to where こ is = ぴょ, also through where the turn happened. */
+    @Test
+    fun semiVoicedCornerThroughTheTurnPointToTheKoCellIsPyo() {
+        assertEquals("ぴょ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-30f, 0f).to(0f, 56f).up())
+        assertEquals("ぴょ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-35f, 5f).to(-5f, 45f).up())
+        assertEquals("ぴょ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-30f, 10f).to(-10f, 40f).up())
+        assertEquals("ぴょ", stroke("は").to(-50f, 0f).to(-65f, -20f).to(-50f, 0f).to(0f, 56f).up())
+        assertEquals("ぴょう", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-30f, 0f).to(0f, 56f).to(-15f, 71f).up())
+    }
+
+    /**
+     * Back to き only in き's own cell (left of the key, in the row where the turn
+     * happened), and only while there: leaving it again is ぎ, and the tap box is the
+     * tap as before.
+     */
+    @Test
+    fun voicedCornerBackToTheParentCell() {
+        assertEquals("き", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 0f).up())
+        assertEquals("き", stroke("か").to(-30f, 0f).to(-45f, 15f).to(-30f, 0f).up())
+        assertEquals("き", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-28f, 2f).up())
+        assertEquals("き", stroke("か").to(-50f, 0f).to(-70f, 20f).to(-50f, 0f).up())
+        assertEquals("ひ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-30f, 0f).up())
+        assertEquals("ひ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-28f, -2f).up())
+        // Where the turn happened inside the key's own area: not き's cell, stays ぎ.
+        assertEquals("ぎ", stroke("か").to(-20f, 0f).to(-32f, 12f).to(-20f, 0f).up())
+        // Out of き's cell again = ぎ.
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 0f).to(-50f, 20f).up())
+        // The tap box: lifting there is the tap; passing it keeps ぎ.
+        assertEquals("か", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 0f).up())
+        assertEquals("か", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 0f).to(0f, 0f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 0f).to(-40f, 10f).up())
+    }
+
     @Test
     fun cellSelectionJustBeforeLiftingIsIgnored() {
         assertEquals("きょ", stroke("か").to(-30f, 0f).to(-30f, 25f).to(-48f, 25f).up(afterMs = 30))
