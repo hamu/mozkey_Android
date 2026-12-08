@@ -39,15 +39,16 @@ import kotlin.math.hypot
  * flick grid around the touch-down point, up = ゅ, right = ゃ, down = ょ, as the plain
  * flick quadrants; passing the middle keeps the state, only lifting there is the tap
  * (see [stepCell]). The 連母音 "う" of the う段 / お段 ([GuideStyle.PLACE_MARK], design
- * notes §14.10) is a place too: the right cell of that grid, in the key's own row
- * (where け is), reached from こ / く or from the corners ご ぐ ぽ ぷ. All other nodes
+ * notes §14.10, §14.11) is a place too: the right column of that grid, from the key's
+ * own row (where け is) on away from the first direction, reached from こ / く or
+ * from the corners ご ぐ ぽ ぷ. All other nodes
  * keep the rules above unchanged.
  */
 class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Thresholds) {
 
     /**
-     * Distances in pixels. [keyHeight] bounds the row of a [GuideStyle.PLACE_MARK]
-     * (|dy| below half of it); unknown (infinite) means the whole flick quadrant.
+     * Distances in pixels. [keyHeight] bounds the place of a [GuideStyle.PLACE_MARK]
+     * (see [inPlace]); unknown (infinite) means the whole flick quadrant.
      */
     class Thresholds(
         val flick: Float,
@@ -262,8 +263,9 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      *
      * The 連母音 "う" ([GuideStyle.PLACE_MARK], §14.10) is such a place on こ / く and on
      * the corners ご ぐ ぽ ぷ (rules 1–2; it is never taken by turning, rule 5): the
-     * right cell in the key's own row, where け is. こう = down, then slanting up-right
-     * to there; ごう = down, the down-right corner, then up the right side; ぐう = up,
+     * right cell in the key's own row, where け is, and on past it away from the first
+     * direction (§14.11, [inPlace]). こう = down, then slanting up-right to there;
+     * ごう = down, the down-right corner, then up the right side; ぐう = up,
      * the up-left corner, then across to the right. Undoing such a corner on the way
      * is held in [passAnchor] (rules 4 and 6, rule 0b).
      */
@@ -397,7 +399,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      * held while the finger stays in its quadrant of the flick grid:
      *  - back in the tap box = tap, remembering the parent ([tapAnchor]),
      *  - out of its place: the parent's place there (another quadrant's cell), or back
-     *    to the parent (e.g. left = き; for "う" anywhere off the け cell = こ / ご),
+     *    to the parent (e.g. left = き; for "う" anywhere off its column = こ / ご),
      *  - otherwise its own children ("う" after ゅ / ょ): a bend of at least
      *    [CELL_BEND_DEG] from the way the finger came in, at least the turn distance
      *    long and in the child's sector. The pivot follows the finger while it goes
@@ -533,21 +535,37 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      * The child of [node] chosen by place at the offset ([dx], [dy]) from the
      * touch-down point, if any; never in the first direction's quadrant [firstDir]
      * (that one is the node itself). A cell (ゃ ゅ ょ) takes its whole flick quadrant;
-     * a place mark ("う") only the part in the key's own row (the け cell, §14.10), so
-     * the cell down-right of the key (ご's corner) stays the corner.
+     * a place mark ("う") its column on the right ([inPlace], §14.11).
      */
     private fun placeAt(node: TurnNode, firstDir: Dir8, dx: Float, dy: Float): Dir8? {
+        for ((key, child) in node.children) {
+            if (child.style == GuideStyle.PLACE_MARK && inPlace(key, firstDir, dx, dy)) return key
+        }
         val q = quadrant(dx, dy)
         if (q == firstDir) return null
         val child = node.children[q] ?: return null
-        return when (child.style) {
-            GuideStyle.CELL -> q
-            GuideStyle.PLACE_MARK -> {
-                val across = if (q == Dir8.E || q == Dir8.W) abs(dy) else abs(dx)
-                if (across < thresholds.keyHeight / 2f) q else null
-            }
-            else -> null
-        }
+        return if (child.style == GuideStyle.CELL) q else null
+    }
+
+    /**
+     * The place of a 連母音 "う" on [side] (the right) after a first movement toward
+     * [firstDir] (down for the お段, up for the う段), at the offset ([dx], [dy]) from
+     * the touch-down point (design notes §14.10, §14.11): the column on that side from
+     * the key's own row (the け cell) on away from the first direction, overshooting
+     * included. So ごう / こう stay ごう / こう when the finger goes on up past the
+     * key's row, and くう / ぐう / ぷう when it goes on down. Toward the first direction
+     * it ends half a key height from the key's middle, where the corner on that side
+     * (ご below, ぷ above) is chosen by turning as before.
+     *
+     * Within the key's row this is the side's quadrant of the flick grid, as before;
+     * beyond it, at least half a key height out to the side.
+     */
+    private fun inPlace(side: Dir8, firstDir: Dir8, dx: Float, dy: Float): Boolean {
+        val half = thresholds.keyHeight / 2f
+        val along = dx * side.dx + dy * side.dy
+        val across = dx * firstDir.dx + dy * firstDir.dy
+        if (along <= 0f || across >= half) return false
+        return along >= minOf(abs(across), half)
     }
 
     /**

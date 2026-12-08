@@ -438,7 +438,8 @@ class TurnEngineTest {
 
     // ---- 連母音・外来音 (Phase 4, design notes §14) -------------------------------------
     // "う" is a place (§14.10): the right cell in the key's own row, where け is, as in
-    // the official figures. Keys are about 78 × 54 dp: こ's bubble is centered near
+    // the official figures, and the column on past it away from the first direction
+    // (§14.11). Keys are about 78 × 54 dp: こ's bubble is centered near
     // (0, 56), く's near (0, -56), け's near (78, 0); ご's corner is near (39, 83), ぐ's
     // near (-39, -83).
 
@@ -528,6 +529,52 @@ class TurnEngineTest {
         assertEquals("ゔ", stroke("あ").to(0f, -30f).to(20f, -50f).up())
         // No "う" below ゔ (§14.2.4).
         assertEquals("ゔ", stroke("あ").to(0f, -56f).to(39f, -83f).to(78f, 0f).up())
+    }
+
+    /**
+     * Regression (§14.11, android-build-13): "う" is the right column, not a band in the
+     * key's row. Going on past the row away from the first direction keeps it, as in
+     * the original (か → な → は → さ, then on up, is still ごう).
+     */
+    @Test
+    fun renboinIsKeptWhenOvershooting() {
+        // ご → up the right side → on up past the key's row.
+        assertEquals("ごう", stroke("か").to(0f, 56f).to(39f, 83f).to(45f, 0f).to(45f, -60f).up())
+        assertEquals("ごう", stroke("か").to(0f, 56f).to(30f, 75f).to(78f, 60f).to(78f, 0f).to(78f, -80f).up())
+        assertEquals("ごう", stroke("か").to(0f, 56f).to(39f, 83f).to(39f, 10f).to(30f, -100f).up())
+        assertEquals("ごう", stroke("か").to(0f, 30f).to(20f, 50f).to(30f, 0f).to(35f, -50f).up())
+        assertEquals("ぞう", stroke("さ").to(0f, 56f).to(39f, 83f).to(45f, 0f).to(45f, -60f).up())
+        assertEquals("ぼう", stroke("は").to(0f, 56f).to(39f, 83f).to(45f, 0f).to(45f, -60f).up())
+        assertEquals("ぽう", stroke("は").to(0f, 56f).to(-39f, 83f).to(78f, 0f).to(78f, -60f).up())
+        // こう → on up.
+        assertEquals("こう", stroke("か").to(0f, 56f).to(78f, 0f).to(78f, -80f).up())
+        assertEquals("こう", stroke("か").to(0f, 30f).to(60f, 0f).to(60f, -60f).up())
+        assertEquals("そう", stroke("さ").to(0f, 56f).to(78f, 0f).to(78f, -80f).up())
+        // The う段, the other way round: くう / ぐう / ぷう → on down.
+        assertEquals("くう", stroke("か").to(0f, -56f).to(78f, 0f).to(78f, 80f).up())
+        assertEquals("くう", stroke("か").to(0f, -30f).to(60f, 0f).to(60f, 60f).up())
+        assertEquals("ぐう", stroke("か").to(0f, -56f).to(-39f, -83f).to(78f, 0f).to(78f, 80f).up())
+        assertEquals("ぷう", stroke("は").to(0f, -56f).to(39f, -83f).to(78f, 0f).to(78f, 80f).up())
+        // Near the middle column it is not the right column: back up to く.
+        assertEquals("く", stroke("か").to(0f, 56f).to(10f, -60f).up())
+        assertEquals("く", stroke("か").to(0f, 56f).to(78f, 0f).to(20f, -60f).up())
+    }
+
+    /**
+     * The corner side is unchanged (§14.11): half a key height from the key's middle
+     * toward the first direction, the corner (ご below, ぐ / ぷ above) takes over again.
+     */
+    @Test
+    fun renboinColumnEndsAtTheCorner() {
+        // Up the right side from ご: ご → ごう once in the key's row, and back.
+        assertEquals("ご", stroke("か").to(0f, 56f).to(39f, 83f).to(45f, 30f).up())
+        assertEquals("ごう", stroke("か").to(0f, 56f).to(39f, 83f).to(45f, 24f).up())
+        assertEquals("ご", stroke("か").to(0f, 56f).to(39f, 83f).to(45f, -60f).to(45f, 40f).up())
+        assertEquals("ごう", stroke("か").to(0f, 56f).to(39f, 83f).to(45f, -60f).to(45f, 40f).to(45f, -20f).up())
+        assertEquals("こ", stroke("か").to(0f, 56f).to(78f, 0f).to(78f, 40f).up())
+        // The う段: up past the row toward the corner is off "う" again.
+        assertEquals("ぐ", stroke("か").to(0f, -56f).to(-39f, -83f).to(78f, 0f).to(78f, -40f).up())
+        assertEquals("く", stroke("か").to(0f, -56f).to(78f, 0f).to(78f, -40f).up())
     }
 
     /**

@@ -26,7 +26,8 @@ enum class TurnPattern {
      * 連母音 (§14.10): "う" is a place, the right cell in the key's own row (where け is),
      * after the う段 / お段 kana and after their voiced / semi-voiced corner: こう = down
      * then slanting up-right, ごう = down, down-right corner, up the right side, ぐう =
-     * up, up-left corner, across to the right.
+     * up, up-left corner, across to the right. Going on past the key's row away from
+     * the first direction keeps "う" (the right column, §14.11).
      */
     ORIGINAL {
         override fun spot(first: Dir8?, slot: TurnSlot): TurnSpot? {
@@ -80,8 +81,9 @@ enum class TurnPattern {
     /**
      * 連母音 "う" after a first movement toward [first], below the plain kana and below
      * its voiced / semi-voiced corner (ご, ぽ, ぐ, ぷ): the side of the flick grid whose
-     * cell, in the key's own row, selects it by place ([GuideStyle.PLACE_MARK], design
-     * notes §14.10); null where the first direction has no 連母音 (only the う段 and お段).
+     * cell, in the key's own row and on past it away from [first], selects it by place
+     * ([GuideStyle.PLACE_MARK], design notes §14.10, §14.11); null where the first
+     * direction has no 連母音 (only the う段 and お段).
      */
     abstract fun renboinPlace(first: Dir8?): Dir8?
 }
