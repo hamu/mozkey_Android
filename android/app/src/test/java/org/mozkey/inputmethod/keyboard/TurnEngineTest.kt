@@ -254,16 +254,106 @@ class TurnEngineTest {
         assertEquals("は", stroke("は").to(-50f, 0f).to(0f, 0f).up())
     }
 
+    // ---- §13.11: the key's flick grid stands for the cells after a left flick --------
+    // Keys are about 78 × 54 dp: き's bubble is centered near (-80, 0), こ's near (0, 56).
+
+    /** Regression (§13.11, android-build-9): from き slanting to where こ is = きょ, not こ. */
+    @Test
+    fun slantingFromKiToKoIsKyo() {
+        for (left in listOf(-30f, -50f, -80f)) {
+            assertEquals("きょ", stroke("か").to(left, 0f).to(0f, 56f).up())
+            assertEquals("きょ", stroke("か").to(left, 0f).to(0f, 40f).up())
+        }
+        // A thumb arc, passing close to the middle, overshooting.
+        assertEquals("きょ", stroke("か").to(-80f, 0f).to(-40f, 10f).to(0f, 56f).up())
+        assertEquals("きょ", stroke("か").to(-60f, 0f).to(-20f, 15f).to(0f, 56f).up())
+        assertEquals("きょ", stroke("か").to(-80f, 0f).to(10f, 60f).up())
+        assertEquals("きょ", stroke("か").to(-80f, 0f).to(0f, 56f).to(0f, 90f).up())
+        // Passing the middle keeps き.
+        assertEquals("きょ", stroke("か").to(-60f, 0f).to(0f, 0f).to(0f, 56f).up())
+    }
+
+    @Test
+    fun slantingToKoIsYoOnEveryRow() {
+        for ((key, expected) in listOf("さ" to "しょ", "た" to "ちょ", "な" to "にょ", "は" to "ひょ", "ま" to "みょ", "ら" to "りょ")) {
+            assertEquals(expected, stroke(key).to(-50f, 0f).to(0f, 56f).up())
+            assertEquals(expected, stroke(key).to(-80f, 0f).to(0f, 56f).up())
+        }
+    }
+
+    @Test
+    fun slantingToKuIsYu() {
+        for (left in listOf(-30f, -50f, -80f)) {
+            assertEquals("きゅ", stroke("か").to(left, 0f).to(0f, -56f).up())
+        }
+        assertEquals("しゅ", stroke("さ").to(-80f, 0f).to(0f, -56f).up())
+        assertEquals("みゅ", stroke("ま").to(-50f, 0f).to(0f, -50f).up())
+    }
+
+    @Test
+    fun liftingInTheMiddleIsStillTheTap() {
+        for (left in listOf(-30f, -50f, -80f)) {
+            assertEquals("か", stroke("か").to(left, 0f).to(0f, 0f).up())
+        }
+        assertEquals("か", stroke("か").to(-80f, 0f).to(0f, 56f).to(0f, 0f).up())
+        assertEquals("か", stroke("か").to(-80f, 0f).to(0f, -56f).to(2f, 3f).up())
+    }
+
+    @Test
+    fun smallYaStillNeedsTheWholeSwipe() {
+        for (left in listOf(-30f, -50f, -80f)) {
+            assertEquals("きゃ", stroke("か").to(left, 0f).to(40f, 0f).up())
+            assertEquals("きゃ", stroke("か").to(left, 0f).to(78f, 0f).up())
+        }
+        assertEquals("き", stroke("か").to(-80f, 0f).to(-30f, 0f).up())
+        assertEquals("か", stroke("か").to(-80f, 0f).to(10f, 0f).up())
+    }
+
+    @Test
+    fun plainDownFlickIsStillKo() {
+        assertEquals("こ", stroke("か").to(0f, 56f).up())
+        assertEquals("こ", stroke("か").to(3f, 40f).up())
+        assertEquals("く", stroke("か").to(0f, -56f).up())
+        assertEquals("け", stroke("か").to(56f, 0f).up())
+    }
+
+    @Test
+    fun voicedCellsByPlace() {
+        assertEquals("ぎょ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).up())
+        assertEquals("ぎゅ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, -56f).up())
+        assertEquals("じょ", stroke("さ").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).up())
+        assertEquals("びょ", stroke("は").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).up())
+        assertEquals("ぴょ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(0f, 56f).up())
+    }
+
+    @Test
+    fun longVowelAfterACellByPlace() {
+        assertEquals("きょう", stroke("か").to(-80f, 0f).to(0f, 56f).to(-20f, 76f).up())
+        assertEquals("きょう", stroke("か").to(-80f, 0f).to(0f, 56f).to(-25f, 56f).up())
+        assertEquals("きゅう", stroke("か").to(-80f, 0f).to(0f, -56f).to(-25f, -56f).up())
+        assertEquals("きゅう", stroke("か").to(-80f, 0f).to(0f, -56f).to(-20f, -76f).up())
+        // Drifting on down-right is not "う".
+        assertEquals("きょ", stroke("か").to(-80f, 0f).to(0f, 56f).to(5f, 70f).up())
+    }
+
+    @Test
+    fun cellsByPlaceCanBeSwitched() {
+        assertEquals("きゅ", stroke("か").to(-80f, 0f).to(0f, 56f).to(0f, -56f).up())
+        assertEquals("きゃ", stroke("か").to(-80f, 0f).to(0f, 56f).to(60f, 0f).up())
+        assertEquals("き", stroke("か").to(-80f, 0f).to(0f, 56f).to(-80f, 0f).up())
+    }
+
     @Test
     fun smallYaCanBeLeftAgain() {
         // From ゃ back to the middle = tap, back to the left = き, right again = ゃ.
         assertEquals("か", stroke("か").to(-30f, 0f).to(30f, 0f).to(0f, 0f).up())
         assertEquals("き", stroke("か").to(-30f, 0f).to(30f, 0f).to(-30f, 0f).up())
         assertEquals("きゃ", stroke("か").to(-30f, 0f).to(30f, 0f).to(0f, 0f).to(30f, 0f).up())
-        // From the middle, leaving another way forgets き: up is く as usual.
-        assertEquals("く", stroke("か").to(-30f, 0f).to(0f, 0f).to(0f, -30f).up())
-        // ゃ holds only on the right side: moving on up into く's area re-aims, as flicks do.
-        assertEquals("く", stroke("か").to(-30f, 0f).to(30f, 0f).to(0f, -40f).up())
+        // Passing the middle keeps き (§13.11): up from there is ゅ, not く.
+        assertEquals("きゅ", stroke("か").to(-30f, 0f).to(0f, 0f).to(0f, -30f).up())
+        // From ゃ on into the area above the key is ゅ (the flick grid), and the
+        // up-left approach is not taken for "う".
+        assertEquals("きゅ", stroke("か").to(-30f, 0f).to(30f, 0f).to(0f, -40f).up())
         assertEquals("きゃ", stroke("か").to(-30f, 0f).to(30f, 0f).to(40f, -20f).up())
     }
 
@@ -300,11 +390,13 @@ class TurnEngineTest {
     /** 濁音・半濁音の拗音: ゛ / ゜ first, then the cell (depth 3–4). */
     @Test
     fun voicedYouon() {
-        assertEquals("ぎゃ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 20f).up())
+        // ゃ is a place after ぎ too (§13.11): all the way right; a short move right stays ぎ.
+        assertEquals("ぎゃ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(40f, 0f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 20f).up())
         assertEquals("ぎょう", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, 45f).to(-65f, 60f).up())
         assertEquals("ぎゅう", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, -5f).to(-70f, -5f).up())
         assertEquals("じょ", stroke("さ").to(-30f, 0f).to(-50f, 20f).to(-50f, 45f).up())
-        assertEquals("ぢゃ", stroke("た").to(-30f, 0f).to(-50f, 20f).to(-30f, 20f).up())
+        assertEquals("ぢゃ", stroke("た").to(-30f, 0f).to(-50f, 20f).to(40f, 0f).up())
         assertEquals("ぴょう", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-50f, 5f).to(-65f, 20f).up())
     }
 
