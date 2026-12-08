@@ -38,7 +38,9 @@ import kotlin.math.hypot
  * with cells (き, ぎ, ぴ) the cells are also places (design notes §13.11): the key's own
  * flick grid around the touch-down point, up = ゅ, right = ゃ, down = ょ, as the plain
  * flick quadrants; passing the middle keeps the state, only lifting there is the tap
- * (see [stepCell]). The 連母音 "う" of the う段 / お段 ([GuideStyle.PLACE_MARK], design
+ * (see [stepCell]). Below the corners ぎ じ ぢ び ぴ a cell is entered only on the cell
+ * itself, where こ / く / け are, not anywhere in its quadrant (design notes §13.12,
+ * [inCell]), so a short move right from ぎ stays ぎ. The 連母音 "う" of the う段 / お段 ([GuideStyle.PLACE_MARK], design
  * notes §14.10, §14.11) is a place too: the right column of that grid, from the key's
  * own row (where け is) on away from the first direction, reached from こ / く or
  * from the corners ご ぐ ぽ ぷ. All other nodes
@@ -419,7 +421,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
             toTap()
             return
         }
-        val here = placeAt(parent.node, firstDir, dx, dy)
+        val here = placeAt(parent.node, firstDir, dx, dy, hold = dir)
         if (here != dir) {
             record(time)
             stack.removeAt(stack.lastIndex)
@@ -486,6 +488,13 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
             pushPositionCell(cell, x, y)
             return true
         }
+        val from = saved.last().node
+        if (q != firstDir && isCorner(from) && from.children[q]?.style == GuideStyle.CELL) {
+            // From a corner on the way to one of its cells (§13.12), not there yet: the tap
+            // stays selected and the corner remembered until the cell itself is reached.
+            tapAnchor = saved
+            return true
+        }
         if (q == firstDir && saved.size > 2) {
             record(time)
             stack.clear()
@@ -536,15 +545,39 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      * touch-down point, if any; never in the first direction's quadrant [firstDir]
      * (that one is the node itself). A cell (ゃ ゅ ょ) takes its whole flick quadrant;
      * a place mark ("う") its column on the right ([inPlace], §14.11).
+     *
+     * Below a corner (ぎ じ ぢ び ぴ, design notes §13.12) a cell is entered only on the
+     * cell itself ([inCell]): the corner lies at the edge of the left flick's quadrant,
+     * so a short move right from ぎ would already be in the quadrant of ょ. Once in,
+     * the cell [hold] keeps its whole quadrant, as below き.
      */
-    private fun placeAt(node: TurnNode, firstDir: Dir8, dx: Float, dy: Float): Dir8? {
+    private fun placeAt(node: TurnNode, firstDir: Dir8, dx: Float, dy: Float, hold: Dir8? = null): Dir8? {
         for ((key, child) in node.children) {
             if (child.style == GuideStyle.PLACE_MARK && inPlace(key, firstDir, dx, dy)) return key
         }
         val q = quadrant(dx, dy)
         if (q == firstDir) return null
         val child = node.children[q] ?: return null
-        return if (child.style == GuideStyle.CELL) q else null
+        if (child.style != GuideStyle.CELL) return null
+        return if (q == hold || !isCorner(node) || inCell(q, dx, dy)) q else null
+    }
+
+    /** A corner node (ぎ じ ぢ び ぴ under the い段), whose cells need [inCell]. */
+    private fun isCorner(node: TurnNode): Boolean = node.style == GuideStyle.CORNER_MARK
+
+    /**
+     * On the cell of the key's flick grid on [side] (design notes §13.12): past the
+     * key's edge on that side (half a key height from the touch-down point) and within
+     * 45° of straight out from the middle of that edge. So ぎょ needs the finger down
+     * where こ is (below the key, not off to the left of it), ぎゅ up where く is and
+     * ぎゃ out where け is. With the key size unknown, the whole quadrant.
+     */
+    private fun inCell(side: Dir8, dx: Float, dy: Float): Boolean {
+        val half = thresholds.keyHeight / 2f
+        if (!half.isFinite()) return true
+        val along = dx * side.dx + dy * side.dy
+        val across = abs(dx * side.dy - dy * side.dx)
+        return along - half >= across
     }
 
     /**

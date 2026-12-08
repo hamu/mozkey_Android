@@ -408,6 +408,51 @@ class TurnEngineTest {
         assertEquals("ぴょう", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-50f, 5f).to(-65f, 20f).up())
     }
 
+    // ---- §13.12 (android-build-16): below a corner, a cell needs the cell itself -----
+
+    /** Regression: ぎ, then a little to the right, stays ぎ (it used to be ぎょ). */
+    @Test
+    fun voicedCornerThenALittleRightStaysTheCorner() {
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-30f, 20f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-20f, 22f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-40f, 22f).to(-20f, 22f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-45f, 25f).to(-25f, 25f).up())
+        // Slightly down as well, just below the key's edge but still left of where こ is.
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-45f, 25f).to(-30f, 31f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-55f, 30f).to(-25f, 30f).up())
+        assertEquals("じ", stroke("さ").to(-30f, 0f).to(-40f, 22f).to(-20f, 22f).up())
+        assertEquals("び", stroke("は").to(-30f, 0f).to(-40f, 22f).to(-20f, 22f).up())
+        assertEquals("ぢ", stroke("た").to(-30f, 0f).to(-40f, 22f).to(-20f, 22f).up())
+        // ぴ is the mirror image: a little right is not ぴゅ.
+        assertEquals("ぴ", stroke("は").to(-30f, 0f).to(-45f, -25f).to(-25f, -25f).up())
+        assertEquals("ぴ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(-20f, -22f).up())
+    }
+
+    /** ぎ, then on to where こ is = ぎょ (as the original: ぎ, then down to な). */
+    @Test
+    fun voicedCornerThenToTheKoCellIsGyo() {
+        assertEquals("ぎょ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).up())
+        assertEquals("ぎょ", stroke("か").to(-30f, 0f).to(-45f, 15f).to(0f, 56f).up())
+        assertEquals("ぎょ", stroke("か").to(-30f, 0f).to(-45f, 25f).to(0f, 54f).up())
+        assertEquals("ぎょ", stroke("か").to(-50f, 0f).to(-65f, 20f).to(0f, 56f).up())
+        assertEquals("ぎょ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(-20f, 30f).to(0f, 56f).up())
+        assertEquals("ぎょ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).to(0f, 90f).up())
+        // Once in, the cell keeps its quadrant; back to the corner's side is ぎ again.
+        assertEquals("ぎょ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).to(-10f, 25f).up())
+        assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).to(-50f, 20f).up())
+        assertEquals("ぎゅ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).to(0f, -56f).up())
+        assertEquals("ぴゅ", stroke("は").to(-30f, 0f).to(-50f, -20f).to(0f, -56f).up())
+    }
+
+    /** ゃ after ぎ needs where け is too; crossing the tap box on the way keeps ぎ in mind. */
+    @Test
+    fun voicedSmallYaNeedsTheKeCell() {
+        assertEquals("ぎゃ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(60f, 0f).up())
+        assertEquals("ぎゃ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(35f, 1f).up())
+        assertEquals("か", stroke("か").to(-30f, 0f).to(-50f, 20f).to(20f, 4.4f).up())
+        assertEquals("ぎょ", stroke("か").to(-30f, 0f).to(-50f, 20f).to(20f, 4.4f).to(0f, 56f).up())
+    }
+
     /** After ぎ, a move up-right (60°) selects ゅ instead of undoing the turn. */
     @Test
     fun cellsBeforeUndo() {
