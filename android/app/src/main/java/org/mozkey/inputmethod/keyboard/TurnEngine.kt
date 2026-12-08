@@ -43,7 +43,9 @@ import kotlin.math.hypot
  * [inCell]), so a short move right from ぎ stays ぎ. The 連母音 "う" of the う段 / お段 ([GuideStyle.PLACE_MARK], design
  * notes §14.10, §14.11) is a place too: the right column of that grid, from the key's
  * own row (where け is) on away from the first direction, reached from こ / く or
- * from the corners ご ぐ ぽ ぷ. All other nodes
+ * from the corners ご ぐ ぽ ぷ. The digits (Phase 5, design notes §16.2) are the mirror
+ * image on the お段: the left column, from the key's own row (where き is) on up,
+ * reached from こ only (not from the corners). All other nodes
  * keep the rules above unchanged.
  */
 class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Thresholds) {
@@ -270,6 +272,10 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      * ごう = down, the down-right corner, then up the right side; ぐう = up,
      * the up-left corner, then across to the right. Undoing such a corner on the way
      * is held in [passAnchor] (rules 4 and 6, rule 0b).
+     *
+     * The digits (§16.2) are places on the left of the お段 in the same way: 2 = down,
+     * then slanting up-left to where き is. So after a down flick, moving left is the
+     * digit or stays こ, never a re-aimed き (rule 7).
      */
     private fun stepCell(x: Float, y: Float, time: Long) {
         val t = thresholds
@@ -544,7 +550,8 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      * The child of [node] chosen by place at the offset ([dx], [dy]) from the
      * touch-down point, if any; never in the first direction's quadrant [firstDir]
      * (that one is the node itself). A cell (ゃ ゅ ょ) takes its whole flick quadrant;
-     * a place mark ("う") its column on the right ([inPlace], §14.11).
+     * a place mark its column on its side ([inPlace]): "う" on the right (§14.11), the
+     * digit on the left (§16.2).
      *
      * Below a corner (ぎ じ ぢ び ぴ, design notes §13.12) a cell is entered only on the
      * cell itself ([inCell]): the corner lies at the edge of the left flick's quadrant,
@@ -581,7 +588,8 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
     }
 
     /**
-     * The place of a 連母音 "う" on [side] (the right) after a first movement toward
+     * The place of a 連母音 "う" on [side] (the right; the left for a digit, §16.2.1)
+     * after a first movement toward
      * [firstDir] (down for the お段, up for the う段), at the offset ([dx], [dy]) from
      * the touch-down point (design notes §14.10, §14.11): the column on that side from
      * the key's own row (the け cell) on away from the first direction, overshooting
@@ -591,7 +599,10 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
      * (ご below, ぷ above) is chosen by turning as before.
      *
      * Within the key's row this is the side's quadrant of the flick grid, as before;
-     * beyond it, at least half a key height out to the side.
+     * beyond it, at least half a key height out to the side. Written for any side, so
+     * the digit on the left of the お段 is the mirror image: it is kept when the finger
+     * goes on up, and below the key's row the corner ぽ (は only) is chosen by turning
+     * as before (§16.2.3).
      */
     private fun inPlace(side: Dir8, firstDir: Dir8, dx: Float, dy: Float): Boolean {
         val half = thresholds.keyHeight / 2f
@@ -603,7 +614,7 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
 
     /**
      * True for a cell-mode node with places on the flick grid: cells (き, ぎ, ぴ; not い
-     * or きょ) or the 連母音 "う" (こ, く, ご, ぐ, ぽ, ぷ …).
+     * or きょ), the 連母音 "う" (こ, く, ご, ぐ, ぽ, ぷ …) or a digit (こ, わ's 〜).
      */
     private fun hasPlaces(node: TurnNode, firstDir: Dir8): Boolean =
         node.cellMode && node.children.any { (key, child) -> key != firstDir && !key.isDiagonal && isPlace(child) }

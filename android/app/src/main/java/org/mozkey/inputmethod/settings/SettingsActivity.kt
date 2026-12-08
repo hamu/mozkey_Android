@@ -67,6 +67,11 @@ class SettingsActivity : Activity() {
             prefs.trimFlick,
         ) { prefs.trimFlick = it }
         ui.setRowEnabled(trimFlickRow, prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN)
+        val turnNumbersRow = ui.toggleRow(
+            getString(R.string.settings_turn_numbers), getString(R.string.settings_turn_numbers_note),
+            prefs.turnNumbers,
+        ) { prefs.turnNumbers = it }
+        ui.setRowEnabled(turnNumbersRow, prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN)
         content.addView(
             ui.card(
                 ui.toggleRow(
@@ -82,8 +87,10 @@ class SettingsActivity : Activity() {
                 ) { checked ->
                     prefs.kanaFlickStyle = if (checked) Prefs.KanaFlickStyle.TURN else Prefs.KanaFlickStyle.FLICK
                     ui.setRowEnabled(trimFlickRow, checked)
+                    ui.setRowEnabled(turnNumbersRow, checked)
                 },
                 trimFlickRow,
+                turnNumbersRow,
                 ui.toggleRow(
                     getString(R.string.settings_live_conversion), getString(R.string.settings_live_conversion_note),
                     prefs.liveConversion,

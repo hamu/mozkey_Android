@@ -11,6 +11,19 @@ object MozcMessages {
     fun charKey(codePoint: Int): KeyEvent =
         KeyEvent.newBuilder().setKeyCode(codePoint).build()
 
+    /**
+     * [text] typed into the composition as it is, not through the romaji table
+     * (input_style AS_IS, as Mozc's own half-width ten-key setting does): a turn flick
+     * digit stays a half-width digit and extends the text being composed (design notes
+     * §16.1.3). Not DIRECT_INPUT, which Mozc echoes back unconsumed when nothing is
+     * being composed.
+     */
+    fun asIsKey(text: String): KeyEvent = KeyEvent.newBuilder()
+        .setKeyCode(text.codePointAt(0))
+        .setKeyString(text)
+        .setInputStyle(KeyEvent.InputStyle.AS_IS)
+        .build()
+
     fun specialKey(key: KeyEvent.SpecialKey): KeyEvent =
         KeyEvent.newBuilder().setSpecialKey(key).build()
 

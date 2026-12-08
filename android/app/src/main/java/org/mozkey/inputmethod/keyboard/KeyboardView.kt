@@ -66,6 +66,13 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      */
     var trimFlickEnabled = true
 
+    /**
+     * Turn flick digits (design notes §16.9-6): off = keys use
+     * [Key.turnRootWithoutNumbers], so no digit is selected or shown in the guide. Only
+     * used together with [turnFlickEnabled]; a touch in progress keeps its tree.
+     */
+    var turnNumbersEnabled = true
+
     /** Space above / below this view that the flick guide may draw into, in pixels. */
     var overflowTop = 0f
     var overflowBottom = 0f
@@ -727,7 +734,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 val index = event.actionIndex
                 val item = findKey(event.getX(index), event.getY(index)) ?: return true
                 val touch = ActiveTouch(event.getPointerId(index), item, event.getX(index), event.getY(index))
-                val turnRoot = item.key.turnRoot
+                val turnRoot = if (turnNumbersEnabled) item.key.turnRoot else item.key.turnRootWithoutNumbers
                 if (turnFlickEnabled && turnRoot != null) {
                     touch.turn = TurnEngine(turnRoot, turnThresholds(item.rect.height())).also {
                         it.down(touch.downX, touch.downY, event.eventTime)
