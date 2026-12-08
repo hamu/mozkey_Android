@@ -83,6 +83,14 @@ class Prefs(context: Context) {
         get() = raw.getBoolean(KEY_TRIM_FLICK, true)
         set(value) = raw.edit().putBoolean(KEY_TRIM_FLICK, value).apply()
 
+    /**
+     * Turn flick digits: after a down flick, the key's digit on the left (2 on か).
+     * Only used with the turn flick style.
+     */
+    var turnNumbers: Boolean
+        get() = raw.getBoolean(KEY_TURN_NUMBERS, true)
+        set(value) = raw.edit().putBoolean(KEY_TURN_NUMBERS, value).apply()
+
     /** One of the Theme.ID_* values. */
     var keyboardTheme: String
         get() = raw.getString(KEY_KEYBOARD_THEME, DEFAULT_KEYBOARD_THEME) ?: DEFAULT_KEYBOARD_THEME
@@ -124,6 +132,7 @@ class Prefs(context: Context) {
         const val STYLE_FLICK = "flick"
         const val STYLE_TURN = "turn"
         const val KEY_TRIM_FLICK = "trim_flick"
+        const val KEY_TURN_NUMBERS = "turn_numbers"
         const val KEY_KEYBOARD_THEME = "keyboard_theme"
         const val KEY_KEY_BORDERS = "key_borders"
         const val DEFAULT_KEYBOARD_THEME = "system"

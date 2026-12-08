@@ -50,6 +50,9 @@ class TurnEngineTest {
 
     private fun stroke(key: String) = Stroke(keys.getValue(key).turnRoot!!)
 
+    /** The same key with the numbers setting off (§16.9-6). */
+    private fun strokeWithoutNumbers(key: String) = Stroke(keys.getValue(key).turnRootWithoutNumbers!!)
+
     @Test
     fun turnDistanceFollowsTheFlickThreshold() {
         assertEquals(12f, TurnEngine.turnThresholdDp(6f), 0.001f)
@@ -598,7 +601,8 @@ class TurnEngineTest {
         assertEquals("が", stroke("か").to(0f, -30f).to(25f, -30f).up())
         assertEquals("ば", stroke("は").to(0f, -30f).to(20f, -30f).up())
         assertEquals("ぁ", stroke("あ").to(0f, -30f).to(20f, -30f).up())
-        // Straight left after a down flick is left free for the numbers (Phase 5).
+        // Straight left after a down flick, in the row of ほ: not the digit (its place is
+        // the き cell, Phase 5), nor ぽ.
         assertEquals("ほ", stroke("は").to(0f, 30f).to(-20f, 30f).up())
     }
 
@@ -640,5 +644,164 @@ class TurnEngineTest {
         assertEquals("てぃ", stroke("た").to(40f, 0f).to(40f, -20f).up())
         val s = stroke("た").to(30f, 0f).to(30f, 25f).to(55f, 25f)
         assertEquals(KeyAction.MozcSequence("i[_`".map { it.code }.toIntArray()), s.engine.release(s.time + 100).action)
+    }
+
+    // ---- 数字 (Phase 5, design notes §16) ------------------------------------------------
+    // The digit is a place (§16.2.1): the left cell in the key's own row, where き is (き's
+    // bubble is centered near (-78, 0)), and the column on past it upward — the mirror
+    // image of the お段 "う". ぽ's corner (は only) is near (-39, 83).
+
+    /** 2 = down, then slanting up-left to where き is. */
+    @Test
+    fun numbersByPlace() {
+        assertEquals("2", stroke("か").to(0f, 56f).to(-78f, 0f).up())
+        assertEquals("2", stroke("か").to(0f, 30f).to(-60f, 0f).up())
+        assertEquals("2", stroke("か").to(0f, 40f).to(-50f, 10f).up())
+        // A short down flick: the way to き crosses the tap box and keeps こ.
+        assertEquals("2", stroke("か").to(0f, 25f).to(-60f, 0f).up())
+        for ((key, expected) in listOf(
+            "あ" to "1", "さ" to "3", "た" to "4", "な" to "5", "は" to "6",
+            "ま" to "7", "や" to "8", "ら" to "9", "わ" to "0",
+        )) {
+            assertEquals(expected, stroke(key).to(0f, 56f).to(-78f, 0f).up())
+            assertEquals(expected, stroke(key).to(0f, 30f).to(-60f, 0f).up())
+        }
+    }
+
+    /** No re-aim to き after a down flick (§16.9-4): low on the left stays こ, up into the き cell is 2. */
+    @Test
+    fun numbersNeedTheKeyRow() {
+        assertEquals("こ", stroke("か").to(0f, 56f).to(-40f, 56f).up())
+        assertEquals("こ", stroke("か").to(0f, 56f).to(-78f, 56f).up())
+        assertEquals("こ", stroke("か").to(0f, 30f).to(-60f, 30f).up())
+        assertEquals("2", stroke("か").to(0f, 56f).to(-78f, 56f).to(-78f, 0f).up())
+        // The plain left flick is untouched.
+        assertEquals("き", stroke("か").to(-30f, 0f).up())
+        assertEquals("き", stroke("か").to(-78f, 0f).up())
+    }
+
+    /** Going on past the place keeps the digit: up, left, up-left (§16.2.4). */
+    @Test
+    fun numbersAreKeptWhenOvershooting() {
+        assertEquals("2", stroke("か").to(0f, 56f).to(-78f, 0f).to(-78f, -80f).up())
+        assertEquals("2", stroke("か").to(0f, 56f).to(-78f, 0f).to(-200f, 0f).up())
+        assertEquals("2", stroke("か").to(0f, 56f).to(-78f, 0f).to(-150f, -100f).up())
+        assertEquals("6", stroke("は").to(0f, 56f).to(-78f, 0f).to(-78f, -80f).up())
+        assertEquals("0", stroke("わ").to(0f, 56f).to(-78f, 0f).to(-78f, -80f).up())
+    }
+
+    /**
+     * The column ends at the bottom of the key (§16.2.3): below it the digit is left
+     * (こ again), and on は the down-left corner ぽ takes over as before.
+     */
+    @Test
+    fun numbersEndAtTheKeyBottom() {
+        assertEquals("こ", stroke("か").to(0f, 56f).to(-78f, 0f).to(-78f, 40f).up())
+        assertEquals("ぽ", stroke("は").to(0f, 56f).to(-78f, 0f).to(-78f, 40f).to(-100f, 70f).up())
+        assertEquals("ぽ", stroke("は").to(0f, 56f).to(-45f, 0f).to(-45f, 40f).to(-80f, 80f).up())
+    }
+
+    /** ぽ and 6 are apart (§16.2.3): ぽ by turning below the key, 6 by place in the key's row. */
+    @Test
+    fun numbersAndPo() {
+        assertEquals("ぽ", stroke("は").to(0f, 56f).to(-39f, 83f).up())
+        assertEquals("ぽ", stroke("は").to(0f, 30f).to(-20f, 50f).up())
+        assertEquals("6", stroke("は").to(0f, 56f).to(-78f, 0f).up())
+        // ぽ, then up into the left column: still ぽ (no digit below ぽ, §16.5).
+        assertEquals("ぽ", stroke("は").to(0f, 56f).to(-39f, 83f).to(-45f, 0f).up())
+        assertEquals("ぽ", stroke("は").to(0f, 56f).to(-39f, 83f).to(-45f, -60f).up())
+        // ぽ undone (back the other way, or back to where the turn happened), then the column = 6.
+        assertEquals("6", stroke("は").to(0f, 56f).to(-39f, 83f).to(-10f, 53f).to(-60f, 0f).up())
+        assertEquals("6", stroke("は").to(0f, 56f).to(-39f, 83f).to(0f, 56f).to(-60f, 0f).up())
+        // ぽう is unchanged.
+        assertEquals("ぽう", stroke("は").to(0f, 56f).to(-39f, 83f).to(78f, 0f).up())
+    }
+
+    /**
+     * From the corners on the right, a big move up-left undoes the corner (it runs
+     * opposite to it) and the column then gives the digit: not promised by the design,
+     * a consequence of the undo rule, pinned here (§16.2.3, §16.5).
+     */
+    @Test
+    fun numbersAfterUndoingACorner() {
+        assertEquals("2", stroke("か").to(0f, 56f).to(39f, 83f).to(-60f, 0f).up())
+        assertEquals("2", stroke("か").to(0f, 30f).to(20f, 50f).to(-50f, 0f).up())
+        assertEquals("1", stroke("あ").to(0f, 56f).to(39f, 83f).to(-60f, 0f).up()) // from ぉ
+        assertEquals("8", stroke("や").to(0f, 56f).to(39f, 83f).to(-60f, 0f).up()) // from ょ
+    }
+
+    /** Through the tap box, between the two places, and back to the tap. */
+    @Test
+    fun numbersAndTheOtherPlaces() {
+        assertEquals("2", stroke("か").to(0f, 56f).to(0f, 0f).to(-60f, 0f).up())
+        assertEquals("2", stroke("か").to(0f, 56f).to(5f, 5f).to(-40f, -5f).up())
+        assertEquals("こう", stroke("か").to(0f, 56f).to(-78f, 0f).to(78f, 0f).up())
+        assertEquals("2", stroke("か").to(0f, 56f).to(78f, 0f).to(-78f, 0f).up())
+        assertEquals("か", stroke("か").to(0f, 56f).to(-78f, 0f).to(0f, 0f).up())
+    }
+
+    @Test
+    fun numberJustBeforeLiftingIsIgnored() {
+        // The き cell is entered on the last point.
+        assertEquals("こ", stroke("か").to(0f, 56f).to(-38f, 30f).to(-40f, 25f).up(afterMs = 20))
+        assertEquals("2", stroke("か").to(0f, 56f).to(-38f, 30f).to(-40f, 25f).up(afterMs = 60))
+    }
+
+    @Test
+    fun numberOutputIsSentAsIs() {
+        val s = stroke("か").to(0f, 56f).to(-78f, 0f)
+        assertEquals(KeyAction.MozcAsIs("2"), s.engine.release(s.time + 100).action)
+        val w = stroke("わ").to(0f, 56f).to(-78f, 0f)
+        assertEquals(KeyAction.MozcAsIs("0"), w.engine.release(w.time + 100).action)
+    }
+
+    /** わ's 0 (§16.9-2): を ん ー 〜 and the tap are what they were. */
+    @Test
+    fun zeroOnTheWaKey() {
+        assertEquals("0", stroke("わ").to(0f, 56f).to(-78f, 0f).up())
+        assertEquals("わ", stroke("わ").to(3f, 3f).up())
+        assertEquals("を", stroke("わ").to(-30f, 0f).up())
+        assertEquals("ん", stroke("わ").to(0f, -30f).up())
+        assertEquals("ー", stroke("わ").to(30f, 0f).up())
+        assertEquals("〜", stroke("わ").to(0f, 30f).up())
+        assertEquals("〜", stroke("わ").to(0f, 56f).to(-40f, 56f).up())
+        // 〜 has no "う": far right is a re-aimed ー, as with the plain flick.
+        assertEquals("ー", stroke("わ").to(0f, 56f).to(78f, 0f).up())
+        val key = keys.getValue("わ")
+        val s = stroke("わ").to(-30f, 0f)
+        assertSame(key.flicks[Key.LEFT]!!.action, s.engine.release(s.time + 100).action)
+    }
+
+    /**
+     * The numbers setting off (§16.9-6): no trajectory gives a digit, the moves that
+     * would are what they were in Phase 4, and わ has no tree at all.
+     */
+    @Test
+    fun numbersOff() {
+        assertEquals(null, keys.getValue("わ").turnRootWithoutNumbers)
+        // Phase 4: a long move left after a down flick re-aims the first direction to き.
+        assertEquals("き", strokeWithoutNumbers("か").to(0f, 56f).to(-78f, 0f).up())
+        assertEquals("き", strokeWithoutNumbers("か").to(0f, 30f).to(-60f, 0f).up())
+        assertEquals("こ", strokeWithoutNumbers("か").to(0f, 56f).to(-40f, 56f).up())
+        assertEquals("ほ", strokeWithoutNumbers("は").to(0f, 56f).to(-39f, 83f).to(-10f, 53f).to(-60f, 0f).up())
+        for (key in listOf("あ", "か", "さ", "た", "な", "は", "ま", "や", "ら")) {
+            for (path in listOf(
+                listOf(0f to 56f, -78f to 0f),
+                listOf(0f to 30f, -60f to 0f),
+                listOf(0f to 56f, -78f to 0f, -78f to -80f),
+                listOf(0f to 56f, 39f to 83f, -60f to 0f),
+                listOf(0f to 56f, 0f to 0f, -60f to 0f),
+            )) {
+                val s = strokeWithoutNumbers(key)
+                for ((x, y) in path) s.to(x, y)
+                val node = s.engine.release(s.time + 100)
+                assertEquals("$key $path", false, node.action is KeyAction.MozcAsIs)
+            }
+        }
+        // Everything else is unchanged with the setting off.
+        assertEquals("こう", strokeWithoutNumbers("か").to(0f, 56f).to(78f, 0f).up())
+        assertEquals("ごう", strokeWithoutNumbers("か").to(0f, 56f).to(39f, 83f).to(45f, 0f).up())
+        assertEquals("ぽ", strokeWithoutNumbers("は").to(0f, 56f).to(-39f, 83f).up())
+        assertEquals("きょ", strokeWithoutNumbers("か").to(-80f, 0f).to(0f, 56f).up())
     }
 }

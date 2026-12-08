@@ -166,6 +166,7 @@ class MozkeyInputMethodService :
         keyboard.flickThresholdDp = prefs.flickThresholdDp.toFloat()
         keyboard.turnFlickEnabled = prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN
         keyboard.trimFlickEnabled = prefs.trimFlick
+        keyboard.turnNumbersEnabled = prefs.turnNumbers
         // Trim flicks that start on the candidate bar are recognized by the keyboard.
         bar.trimTarget = keyboard
         keyboard.overflowTop = barHeight.toFloat()
@@ -341,6 +342,7 @@ class MozkeyInputMethodService :
             Prefs.KEY_KANA_FLICK_STYLE ->
                 keyboardView?.turnFlickEnabled = prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN
             Prefs.KEY_TRIM_FLICK -> keyboardView?.trimFlickEnabled = prefs.trimFlick
+            Prefs.KEY_TURN_NUMBERS -> keyboardView?.turnNumbersEnabled = prefs.turnNumbers
             Prefs.KEY_SHOW_IME_SWITCH_KEY -> updateKeyboard()
             Prefs.KEY_KEYBOARD_HEIGHT -> keyboardView?.heightScale = prefs.keyboardHeightPercent / 100f
             Prefs.KEY_ZENZ, Prefs.KEY_LIVE_CONVERSION -> {
@@ -359,6 +361,8 @@ class MozkeyInputMethodService :
             // Turn flick outputs: each code goes through Mozc in order, exactly as if typed.
             is KeyAction.MozcSequence ->
                 for (code in action.codes) sendMozcKey(MozcMessages.charKey(code), isCharacter = true)
+            // Turn flick digits: into the composition as is, half-width (design notes §16.1).
+            is KeyAction.MozcAsIs -> sendMozcKey(MozcMessages.asIsKey(action.text), isCharacter = true)
             is KeyAction.Text -> commitDirect(action.text)
             is KeyAction.Function -> onFunctionKey(action.key)
         }

@@ -26,6 +26,13 @@ sealed class KeyAction {
         override fun hashCode(): Int = codes.contentHashCode()
         override fun toString(): String = "MozcSequence(${codes.joinToString { it.toChar().toString() }})"
     }
+
+    /**
+     * Text typed into the composition as is (Mozc input_style AS_IS), not through the
+     * romaji table: the turn flick digits (design notes §16.1). Half-width stays
+     * half-width, and the text being composed is extended rather than committed.
+     */
+    data class MozcAsIs(val text: String) : KeyAction()
 }
 
 /** One flick target of a key. */
@@ -78,9 +85,10 @@ enum class GuideStyle {
 
     /**
      * A small mark chosen by place, not by turning: the 連母音 "う" (design notes
-     * §14.10). It stands for the plain flick cell on its [TurnNode.guideAt] side, in
-     * the row of the key itself (right = where け is), and is drawn on the middle of
-     * that cell's outer side, the right side of the guide.
+     * §14.10) and the digits (§16.2). It stands for the plain flick cell on its
+     * [TurnNode.guideAt] side, in the row of the key itself (right = where け is for
+     * "う", left = where き is for the digits), and is drawn on the middle of that
+     * cell's outer side (the right / left side of the guide).
      */
     PLACE_MARK,
 }
@@ -94,7 +102,7 @@ class Sector(val centerDeg: Float, val halfDeg: Float)
  * [children] are keyed by the direction the finger has to move to reach them.
  */
 class TurnNode(
-    /** Kana entered on release ("" when the node does not stand for kana). */
+    /** Text entered on release: kana, or a digit (Phase 5); "" when the node stands for nothing. */
     val output: String,
     /** Sent on release. */
     val action: KeyAction,
@@ -134,6 +142,12 @@ class Key(
      * Null for keys without turn targets; such keys always behave as plain flick keys.
      */
     val turnRoot: TurnNode? = null,
+    /**
+     * [turnRoot] without the turn flick digits (design notes §16.9-6), used while the
+     * numbers setting is off: the Phase 1–4 tree. Null where only the digits made a
+     * tree (わ), so such a key keeps the plain flick.
+     */
+    val turnRootWithoutNumbers: TurnNode? = turnRoot,
 ) {
     val hasFlicks: Boolean get() = flicks.any { it != null }
 
@@ -188,7 +202,11 @@ object KeyboardLayouts {
             else Flick(labels[i].toString(), KeyAction.MozcChar(codes[i].code))
         }
         val action = KeyAction.MozcChar(codes[0].code)
-        return Key(labels[0].toString(), action, flicks, turnRoot = TurnTables.build(labels, action, flicks))
+        return Key(
+            labels[0].toString(), action, flicks,
+            turnRoot = TurnTables.build(labels, action, flicks),
+            turnRootWithoutNumbers = TurnTables.build(labels, action, flicks, numbers = false),
+        )
     }
 
     /** A 12-key kana key, with its key codes looked up in [FlickCodes.KANA_KEYS]. */

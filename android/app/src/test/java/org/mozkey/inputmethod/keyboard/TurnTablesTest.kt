@@ -88,7 +88,10 @@ class TurnTablesTest {
         // っ belongs to the trim flick, ゎ is not offered.
         val tsu = root("た").children.getValue(Dir8.N)
         assertEquals(listOf("づ", "つう"), tsu.children.values.map { it.output })
-        assertNull(keys.getValue("わ").turnRoot)
+        // わ has a tree for its 0 alone (Phase 5, §16.9-2): nothing but the digit below 〜.
+        val wa = root("わ")
+        assertEquals(listOf("0"), descendants(wa).filter { it.style != GuideStyle.BUBBLE }.map { it.output })
+        assertEquals(listOf(Dir8.W), wa.children.getValue(Dir8.S).children.keys.toList())
         // Rows without any turn target keep the plain flick in both styles.
         assertNull(keys.getValue("、").turnRoot)
         // な・ま・ら have turn targets only below their い段 (にゃ, みゅ, りょう …) and the
@@ -99,7 +102,7 @@ class TurnTablesTest {
             assertTrue(label, root.children.values.none { it.style == GuideStyle.CORNER_MARK })
             assertEquals(label, 3, root.children.getValue(Dir8.W).children.size)
             assertEquals(label, listOf(Dir8.E), root.children.getValue(Dir8.N).children.keys.toList())
-            assertEquals(label, listOf(Dir8.E), root.children.getValue(Dir8.S).children.keys.toList())
+            assertEquals(label, listOf(Dir8.E, Dir8.W), root.children.getValue(Dir8.S).children.keys.toList())
         }
     }
 
@@ -147,8 +150,8 @@ class TurnTablesTest {
         }
         // あ行: 5 small + ゔ, や行: 3 small, か・さ・た行: 15 voiced, は行: 5 voiced + 5 semi-voiced.
         assertEquals(5 + 1 + 3 + 15 + 10, cornerTargets().size)
-        // Plus 60 拗音・拗長音 (§13.3), 28 連母音 (§14.3) and 2 外来音 (§14.4.4 A).
-        assertEquals(5 + 1 + 3 + 15 + 10 + 60 + 28 + 2, allTurnTargets().size)
+        // Plus 60 拗音・拗長音 (§13.3), 28 連母音 (§14.3), 2 外来音 (§14.4.4 A) and 10 digits (§16.3).
+        assertEquals(5 + 1 + 3 + 15 + 10 + 60 + 28 + 2 + 10, allTurnTargets().size)
     }
 
     // ---- 拗音・拗長音 (design notes §13.3 / §13.4) -------------------------------------
@@ -387,16 +390,23 @@ class TurnTablesTest {
         }
     }
 
-    /** Each う段 / お段 node uses distinct keys: corners diagonal (う段 ゛ left), "う" the right place (§14.10). */
+    /**
+     * Each う段 / お段 node uses distinct keys: corners diagonal (う段 ゛ left), "う" the
+     * right place (§14.10), the digit the left place of the お段 (§16.2).
+     */
     @Test
     fun noCollisionsInTheUAndODan() {
-        assertEquals(setOf(Dir8.SE, Dir8.E), root("か").children.getValue(Dir8.S).children.keys)
-        assertEquals(setOf(Dir8.SE, Dir8.SW, Dir8.E), root("は").children.getValue(Dir8.S).children.keys)
+        assertEquals(setOf(Dir8.SE, Dir8.E, Dir8.W), root("か").children.getValue(Dir8.S).children.keys)
+        assertEquals(setOf(Dir8.SE, Dir8.SW, Dir8.E, Dir8.W), root("は").children.getValue(Dir8.S).children.keys)
         assertEquals(setOf(Dir8.W, Dir8.E), root("か").children.getValue(Dir8.N).children.keys)
         assertEquals(setOf(Dir8.W, Dir8.NE, Dir8.E), root("は").children.getValue(Dir8.N).children.keys)
         assertEquals(setOf(Dir8.W, Dir8.NE, Dir8.E), root("あ").children.getValue(Dir8.N).children.keys)
-        // Straight left after a down flick stays free for the numbers (Phase 5, §14.9-2).
-        for (label in vowelKeys) assertNull(label, root(label).children.getValue(Dir8.S).children[Dir8.W])
+        // Straight left after a down flick is the digit (Phase 5, §16.3); without the
+        // numbers it is free, as in Phase 4.
+        for (label in vowelKeys) {
+            assertTrue(label, root(label).children.getValue(Dir8.S).children[Dir8.W]?.action is KeyAction.MozcAsIs)
+            assertNull(label, rootWithoutNumbers(label).children.getValue(Dir8.S).children[Dir8.W])
+        }
     }
 
     /**
@@ -411,11 +421,18 @@ class TurnTablesTest {
                 val node = root.children[dir] ?: continue
                 assertTrue("${key.label} $dir", (listOf(node) + descendants(node)).none { it.style == GuideStyle.CELL })
             }
-            // Place marks are exactly the 連母音, all on the right, below the う段 / お段 only.
+            // Place marks are exactly the 連母音 on the right, below the う段 / お段 only, and
+            // the digits on the left, directly below the お段 only (§16.2).
             for ((dir, node) in root.children) {
                 val places = (listOf(node) + descendants(node)).filter { it.style == GuideStyle.PLACE_MARK }
                 if (dir != Dir8.N && dir != Dir8.S) assertTrue("${key.label} $dir", places.isEmpty())
                 for (place in places) {
+                    if (place.action is KeyAction.MozcAsIs) {
+                        assertEquals(place.output, Dir8.S, dir)
+                        assertSame(place.output, place, node.children[Dir8.W])
+                        assertEquals(place.output, Dir8.W, place.guideAt)
+                        continue
+                    }
                     assertEquals(place.output, TurnTables.LONG_VOWEL, place.mark)
                     assertEquals(place.output, Dir8.E, place.guideAt)
                 }
@@ -462,11 +479,101 @@ class TurnTablesTest {
         }
     }
 
+    // ---- 数字 (Phase 5, design notes §16) ------------------------------------------------
+
+    private fun rootWithoutNumbers(label: String): TurnNode {
+        val root = keys.getValue(label).turnRootWithoutNumbers
+        assertNotNull(label, root)
+        return root!!
+    }
+
+    /** The digits, keyed by the key's center (§16.3, §16.9-1): the phone keypad order. */
+    @Test
+    fun numbers() {
+        val expected = mapOf(
+            "あ" to "1", "か" to "2", "さ" to "3", "た" to "4", "な" to "5",
+            "は" to "6", "ま" to "7", "や" to "8", "ら" to "9", "わ" to "0",
+        )
+        assertEquals(expected, TurnTables.NUMBERS.mapKeys { it.key.toString() })
+        for ((label, digit) in expected) {
+            val o = root(label).children.getValue(Dir8.S)
+            val n = o.children.getValue(Dir8.W)
+            assertEquals(label, digit, n.output)
+            assertEquals(label, KeyAction.MozcAsIs(digit), n.action)
+            assertEquals(label, digit, n.mark)
+            assertEquals(label, digit, n.label)
+            assertEquals(label, GuideStyle.PLACE_MARK, n.style)
+            assertEquals(label, Dir8.W, n.guideAt)
+            assertTrue(label, n.cellMode)
+            assertTrue(label, n.children.isEmpty())
+            assertNull(label, n.accept)
+            assertTrue(label, o.cellMode)
+        }
+    }
+
+    /** Digits only directly below the plain お段 kana: not below ご ぽ ぉ ょ, nor any other 段 (§16.5). */
+    @Test
+    fun numbersOnlyBelowThePlainODan() {
+        val digits = keys.values.mapNotNull { it.turnRoot }.flatMap { root ->
+            descendants(root).filter { it.action is KeyAction.MozcAsIs }.map { root to it }
+        }
+        assertEquals(10, digits.size)
+        for ((root, digit) in digits) {
+            assertSame(digit.output, digit, root.children.getValue(Dir8.S).children[Dir8.W])
+        }
+        for (label in vowelKeys) {
+            val o = root(label).children.getValue(Dir8.S)
+            for ((dir, corner) in o.children) {
+                if (dir == Dir8.W) continue
+                assertTrue("$label ${corner.output}", descendants(corner).none { it.action is KeyAction.MozcAsIs })
+            }
+        }
+        // Digits are half-width ASCII, one character each.
+        for ((_, digit) in digits) assertTrue(digit.output, digit.output.length == 1 && digit.output[0] in '0'..'9')
+    }
+
+    /**
+     * The numbers setting off (§16.9-6): the tree has no digit anywhere and is otherwise
+     * exactly the tree with them (the Phase 1–4 tree); わ keeps the plain flick.
+     */
+    @Test
+    fun treesWithoutNumbers() {
+        assertNull(keys.getValue("わ").turnRootWithoutNumbers)
+        for (key in keys.values) {
+            val with = key.turnRoot ?: continue
+            if (key.label == "わ") continue
+            val without = key.turnRootWithoutNumbers
+            assertNotNull(key.label, without)
+            assertTrue(key.label, (listOf(without!!) + descendants(without)).none { it.action is KeyAction.MozcAsIs })
+            assertEquals(key.label, shape(with, dropNumbers = true), shape(without, dropNumbers = false))
+        }
+        // Keys without any digit (、) are the same either way.
+        assertNull(keys.getValue("、").turnRootWithoutNumbers)
+    }
+
+    /** A comparable description of a subtree. */
+    private fun shape(node: TurnNode, dropNumbers: Boolean): List<Any?> = listOf(
+        node.output, node.action, node.label, node.mark, node.style, node.guideAt, node.cellMode,
+        node.accept?.centerDeg, node.accept?.halfDeg,
+        node.children.filterValues { !(dropNumbers && it.action is KeyAction.MozcAsIs) }
+            .map { (dir, child) -> dir to shape(child, dropNumbers) },
+    )
+
     // ---- every output is typeable -----------------------------------------------
+
+    /** Every output except the digits, which go to Mozc as is (§16.1) and not as key codes. */
+    private fun kanaTurnTargets(): List<TurnNode> = allTurnTargets().filter { it.action !is KeyAction.MozcAsIs }
+
+    @Test
+    fun digitsAreSentAsIs() {
+        val digits = allTurnTargets().filter { it.action is KeyAction.MozcAsIs }
+        assertEquals(10, digits.size)
+        for (node in digits) assertEquals(node.output, (node.action as KeyAction.MozcAsIs).text)
+    }
 
     @Test
     fun everyOutputEncodes() {
-        for (node in allTurnTargets()) {
+        for (node in kanaTurnTargets()) {
             val encoded = FlickCodes.encode(node.output)
             assertNotNull(node.output, encoded)
             assertTrue(node.output, (node.action as KeyAction.MozcSequence).codes.contentEquals(encoded))
@@ -486,7 +593,7 @@ class TurnTablesTest {
         ).map(::File).firstOrNull { it.isFile }
         assumeTrue("flick-hiragana.tsv not found from ${File(".").absolutePath}", file != null)
         val table = RomajiTable(file!!.readLines())
-        for (node in allTurnTargets()) {
+        for (node in kanaTurnTargets()) {
             assertEquals(codes(node), node.output, table.type(codes(node)))
         }
         // The plain flicks too, for completeness.

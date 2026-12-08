@@ -28,6 +28,9 @@ enum class TurnPattern {
      * then slanting up-right, ごう = down, down-right corner, up the right side, ぐう =
      * up, up-left corner, across to the right. Going on past the key's row away from
      * the first direction keeps "う" (the right column, §14.11).
+     * 数字 (§15, §16.2): a place on the left, the き cell after the お段 kana, the mirror
+     * image of the お段 "う": down, then slanting up-left to there; on up past the key's
+     * row keeps the digit.
      */
     ORIGINAL {
         override fun spot(first: Dir8?, slot: TurnSlot): TurnSpot? {
@@ -63,6 +66,8 @@ enum class TurnPattern {
             Dir8.N, Dir8.S -> Dir8.E
             else -> null
         }
+
+        override fun numberPlace(first: Dir8?): Dir8? = if (first == Dir8.S) Dir8.W else null
     };
 
     /** The spot of [slot] after a first movement toward [first] (null = center), or null if none. */
@@ -86,6 +91,14 @@ enum class TurnPattern {
      * direction has no 連母音 (only the う段 and お段).
      */
     abstract fun renboinPlace(first: Dir8?): Dir8?
+
+    /**
+     * The digit of the key after a first movement toward [first]: the side of the flick
+     * grid whose cell, in the key's own row and on past it away from [first], selects
+     * it by place ([GuideStyle.PLACE_MARK], design notes §16.2); null where the first
+     * direction has no digit (only the お段 has one).
+     */
+    abstract fun numberPlace(first: Dir8?): Dir8?
 }
 
 /**
@@ -109,7 +122,10 @@ enum class TurnPattern {
  * directions left free. Every first direction with targets is judged with the cell
  * rules, so the う段 / え段 / お段 follow the same rules as the い段 (§14.4.5 (a)).
  *
- * Phase 5 (数字) will add children in the same tree.
+ * Phase 5 (数字, design notes §16): the お段 kana of every key in [NUMBERS] gets the
+ * key's digit as a place on the left of the guide (the き cell), only below the plain
+ * お段 kana (not below ご, ぽ, ぉ, ょ). The わ key gets a tree for its 0 alone. Built
+ * without them (`numbers = false`) the tree is exactly the Phase 1–4 one.
  */
 object TurnTables {
 
@@ -139,6 +155,16 @@ object TurnTables {
      * voiced / semi-voiced forms (ぎ じ ぢ び ぴ) get the same 拗音 below them.
      */
     const val YOUON_BASES = "きしちにひみり"
+
+    /**
+     * The turn flick digits, keyed by the kana at the center of the key (not by the
+     * お段 kana, so や's よ and わ's 〜 need no special case): the phone keypad order
+     * (design notes §16.3, §16.9-1). Typed as is, half-width (§16.1).
+     */
+    val NUMBERS: Map<Char, String> = mapOf(
+        'あ' to "1", 'か' to "2", 'さ' to "3", 'た' to "4", 'な' to "5",
+        'は' to "6", 'ま' to "7", 'や' to "8", 'ら' to "9", 'わ' to "0",
+    )
 
     /** What a 拗長音 / 連母音 adds, and its guide mark. */
     const val LONG_VOWEL = "う"
@@ -202,14 +228,17 @@ object TurnTables {
      * [labels] are the five characters (center, left, up, right, down) as given to
      * the layout, [action] the tap action and [flicks] the plain flick targets; the
      * first level of the tree reuses them so tap and plain flicks send exactly what
-     * they send in the plain flick style.
+     * they send in the plain flick style. Without [numbers] the digits are left out
+     * (the numbers setting is off, design notes §16.9-6).
      */
     fun build(
         labels: String,
         action: KeyAction,
         flicks: List<Flick?>,
         pattern: TurnPattern = TurnPattern.ORIGINAL,
+        numbers: Boolean = true,
     ): TurnNode? {
+        val digit = if (numbers) NUMBERS[labels[0]] else null
         var hasTurns = false
         val rootChildren = LinkedHashMap<Dir8, TurnNode>()
         for (index in Key.LEFT..Key.DOWN) {
@@ -217,13 +246,17 @@ object TurnTables {
             val dir = Dir8.ofFlick(index)
             val kana = labels[index + 1]
             val youon = pattern.youonSpots(dir)
-            val children = withExtras(
-                kana,
-                when {
-                    youon != null -> cellChildren(kana, dir, youon, pattern)
-                    pattern.renboinPlace(dir) != null -> vowelChildren(kana, dir, pattern)
-                    else -> turnChildren(kana, dir, pattern, cellMode = true)
-                },
+            val children = withNumber(
+                withExtras(
+                    kana,
+                    when {
+                        youon != null -> cellChildren(kana, dir, youon, pattern)
+                        pattern.renboinPlace(dir) != null -> vowelChildren(kana, dir, pattern)
+                        else -> turnChildren(kana, dir, pattern, cellMode = true)
+                    },
+                ),
+                digit,
+                pattern.numberPlace(dir),
             )
             if (children.isNotEmpty()) hasTurns = true
             rootChildren[dir] = TurnNode(
@@ -329,6 +362,25 @@ object TurnTables {
             guideAt = side,
             cellMode = true,
         )
+    }
+
+    /**
+     * [children] of a first-direction kana with the key's [digit] added on [side] (the
+     * お段 only, design notes §16.3), where that side is free; the tests check it is.
+     * A place like the 連母音 "う" (the き cell, §16.2), with nothing below it.
+     */
+    private fun withNumber(children: Map<Dir8, TurnNode>, digit: String?, side: Dir8?): Map<Dir8, TurnNode> {
+        if (digit == null || side == null || side in children) return children
+        val result = LinkedHashMap(children)
+        result[side] = TurnNode(
+            output = digit,
+            action = KeyAction.MozcAsIs(digit),
+            mark = digit,
+            style = GuideStyle.PLACE_MARK,
+            guideAt = side,
+            cellMode = true,
+        )
+        return result
     }
 
     /** [children] of the first-direction kana [kana] with its [EXTRAS] added where their direction is free. */
