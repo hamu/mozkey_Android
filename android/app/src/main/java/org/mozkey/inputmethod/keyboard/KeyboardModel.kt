@@ -63,7 +63,11 @@ enum class GuideStyle {
     /** A key-sized bubble beside its parent (the plain flick targets). */
     BUBBLE,
 
-    /** A small mark ("゛" "゜" "小", "う" after a small ゅ/ょ) on a corner of its parent's bubble or cell. */
+    /**
+     * A small mark ("゛" "゜" "小", "う" after a small ゅ/ょ, 外来音 "ぃ") on a corner of its
+     * parent's bubble or cell, or on the middle of a side when [TurnNode.guideAt] is
+     * orthogonal (the 連母音 "う" on the right side, design notes §14.5.1).
+     */
     CORNER_MARK,
 
     /**
@@ -96,7 +100,8 @@ class TurnNode(
     val children: Map<Dir8, TurnNode> = emptyMap(),
     /**
      * True when [TurnEngine] judges moves from this node with the cell rules
-     * (design notes §13.2): the い段 and everything below it.
+     * (design notes §13.2): every first-direction bubble with targets and everything
+     * below it (the い段 since Phase 3, the う段 / え段 / お段 since Phase 4, §14.2.1).
      */
     val cellMode: Boolean = false,
     /**

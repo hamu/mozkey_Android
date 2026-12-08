@@ -82,16 +82,19 @@ class TurnEngineTest {
         assertEquals("ぎ", stroke("か").to(-30f, 0f).to(-45f, 15f).up())
         assertEquals("ぐ", stroke("か").to(0f, -30f).to(-20f, -30f).up())
         assertEquals("げ", stroke("か").to(30f, 0f).to(30f, 20f).up())
-        assertEquals("ご", stroke("か").to(0f, 30f).to(20f, 30f).up())
+        // お段: down, then down-right toward the ゛ corner (design notes §14.9-1).
+        assertEquals("ご", stroke("か").to(0f, 30f).to(20f, 50f).up())
     }
 
     @Test
     fun handakutenTurns() {
         assertEquals("ぱ", stroke("は").to(-25f, -25f).up())
         assertEquals("ぴ", stroke("は").to(-30f, 0f).to(-45f, -15f).up())
-        assertEquals("ぷ", stroke("は").to(0f, -30f).to(20f, -30f).up())
+        // う段: up, then up-right toward the ゜ corner (§14.9-3).
+        assertEquals("ぷ", stroke("は").to(0f, -30f).to(20f, -50f).up())
         assertEquals("ぺ", stroke("は").to(30f, 0f).to(30f, -20f).up())
-        assertEquals("ぽ", stroke("は").to(0f, 30f).to(-20f, 30f).up())
+        // お段: down, then down-left toward the ゜ corner (§14.9-2).
+        assertEquals("ぽ", stroke("は").to(0f, 30f).to(-20f, 50f).up())
     }
 
     @Test
@@ -99,9 +102,11 @@ class TurnEngineTest {
         assertEquals("ぁ", stroke("あ").to(25f, -25f).up())
         assertEquals("ぃ", stroke("あ").to(-30f, 0f).to(-45f, 15f).up())
         assertEquals("ぅ", stroke("あ").to(0f, -30f).to(-20f, -30f).up())
-        assertEquals("ゔ", stroke("あ").to(0f, -30f).to(20f, -30f).up())
+        assertEquals("ゔ", stroke("あ").to(0f, -30f).to(20f, -50f).up())
+        assertEquals("ぇ", stroke("あ").to(30f, 0f).to(30f, 20f).up())
+        assertEquals("ぉ", stroke("あ").to(0f, 30f).to(20f, 50f).up())
         assertEquals("ゃ", stroke("や").to(25f, -25f).up())
-        assertEquals("ょ", stroke("や").to(0f, 30f).to(20f, 30f).up())
+        assertEquals("ょ", stroke("や").to(0f, 30f).to(20f, 50f).up())
     }
 
     @Test
@@ -112,10 +117,12 @@ class TurnEngineTest {
 
     @Test
     fun shallowBendIsNotATurn() {
-        // A thumb arc that bends less than 45° stays in the first segment.
+        // A thumb arc that bends away from every target stays in the first segment.
         assertEquals("け", stroke("か").to(40f, 0f).to(60f, 10f).to(75f, 20f).up())
-        // In the い段 (cell rules) the limit is 25° from the actual heading.
+        // With the cell rules (every first direction since Phase 4) the limit is 25°
+        // from the actual heading.
         assertEquals("き", stroke("か").to(-40f, 0f).to(-60f, 8f).to(-75f, 16f).up())
+        assertEquals("こ", stroke("か").to(0f, 40f).to(8f, 60f).to(16f, 75f).up())
     }
 
     @Test
@@ -426,5 +433,105 @@ class TurnEngineTest {
         val s = stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, 45f).to(-65f, 60f)
         val expected = "a[^`;".map { it.code }.toIntArray()
         assertEquals(KeyAction.MozcSequence(expected), s.engine.release(s.time + 100).action)
+    }
+
+    // ---- 連母音・外来音 (Phase 4, design notes §14) -------------------------------------
+
+    /** お段: right = "う", down-right = ゛, 45° apart (§14.2.1-1, §14.7.1). */
+    @Test
+    fun renboinOfTheODan() {
+        assertEquals("こう", stroke("か").to(0f, 30f).to(25f, 30f).up())
+        assertEquals("ご", stroke("か").to(0f, 30f).to(20f, 50f).up())
+        assertEquals("ごう", stroke("か").to(0f, 30f).to(20f, 50f).to(45f, 50f).up())
+        for ((key, expected) in listOf(
+            "あ" to "おう", "さ" to "そう", "た" to "とう", "な" to "のう", "は" to "ほう",
+            "ま" to "もう", "や" to "よう", "ら" to "ろう",
+        )) {
+            assertEquals(expected, stroke(key).to(0f, 30f).to(25f, 30f).up())
+        }
+        assertEquals("ぞう", stroke("さ").to(0f, 30f).to(20f, 50f).to(45f, 50f).up())
+        assertEquals("どう", stroke("た").to(0f, 30f).to(20f, 50f).to(45f, 50f).up())
+        assertEquals("ぼう", stroke("は").to(0f, 30f).to(20f, 50f).to(45f, 50f).up())
+        assertEquals("ぽう", stroke("は").to(0f, 30f).to(-20f, 50f).to(5f, 50f).up())
+        // Back to where the turn happened = こ again.
+        assertEquals("こ", stroke("か").to(0f, 30f).to(20f, 50f).to(0f, 31f).up())
+    }
+
+    /** う段: down-right or right = "う", left = ゛, up-right = ゜ (§14.2.1-2). */
+    @Test
+    fun renboinOfTheUDan() {
+        assertEquals("くう", stroke("か").to(0f, -30f).to(20f, -10f).up())
+        assertEquals("くう", stroke("か").to(0f, -30f).to(25f, -30f).up())
+        assertEquals("ぐ", stroke("か").to(0f, -30f).to(-20f, -30f).up())
+        assertEquals("ぐう", stroke("か").to(0f, -30f).to(-25f, -30f).to(-5f, -10f).up())
+        // Moving back right from ぐ undoes it rather than taking ぐう.
+        assertEquals("く", stroke("か").to(0f, -30f).to(-25f, -30f).to(0f, -30f).up())
+        for ((key, expected) in listOf(
+            "あ" to "うう", "さ" to "すう", "た" to "つう", "な" to "ぬう", "は" to "ふう",
+            "ま" to "むう", "や" to "ゆう", "ら" to "るう",
+        )) {
+            assertEquals(expected, stroke(key).to(0f, -30f).to(20f, -10f).up())
+        }
+        assertEquals("ずう", stroke("さ").to(0f, -30f).to(-25f, -30f).to(-5f, -10f).up())
+        assertEquals("づう", stroke("た").to(0f, -30f).to(-25f, -30f).to(-5f, -10f).up())
+        assertEquals("ぶう", stroke("は").to(0f, -30f).to(-25f, -30f).to(-5f, -10f).up())
+    }
+
+    /** ふ (and う): up-right = ぷ / ゔ, right = ふう / うう, 45° apart (§14.2.3). */
+    @Test
+    fun renboinNextToTheHandakuten() {
+        assertEquals("ぷ", stroke("は").to(0f, -30f).to(20f, -50f).up())
+        assertEquals("ふう", stroke("は").to(0f, -30f).to(25f, -30f).up())
+        assertEquals("ぷう", stroke("は").to(0f, -30f).to(20f, -50f).to(40f, -30f).up())
+        assertEquals("ゔ", stroke("あ").to(0f, -30f).to(20f, -50f).up())
+        assertEquals("うう", stroke("あ").to(0f, -30f).to(25f, -30f).up())
+        // No "う" below ゔ (§14.2.4).
+        assertEquals("ゔ", stroke("あ").to(0f, -30f).to(20f, -50f).to(40f, -30f).up())
+    }
+
+    /** The Phase 1 moves of ご ぉ ょ, ぷ ゔ and ぽ no longer type them (§14.9-1〜3). */
+    @Test
+    fun formerCornerMovesTypeOtherKana() {
+        assertEquals("こう", stroke("か").to(0f, 30f).to(20f, 30f).up())
+        assertEquals("おう", stroke("あ").to(0f, 30f).to(20f, 30f).up())
+        assertEquals("よう", stroke("や").to(0f, 30f).to(20f, 30f).up())
+        assertEquals("ふう", stroke("は").to(0f, -30f).to(20f, -30f).up())
+        assertEquals("うう", stroke("あ").to(0f, -30f).to(20f, -30f).up())
+        // Straight left after a down flick is left free for the numbers (Phase 5).
+        assertEquals("ほ", stroke("は").to(0f, 30f).to(-20f, 30f).up())
+    }
+
+    /** Regression (§14.2.3): moving back to the middle after a long flick is the tap, not "う". */
+    @Test
+    fun longFlickBackToTheMiddleIsStillTheTap() {
+        assertEquals("か", stroke("か").to(0f, -60f).to(0f, 0f).up())
+        assertEquals("か", stroke("か").to(0f, -60f).to(8f, 0f).up())
+        assertEquals("か", stroke("か").to(0f, 60f).to(0f, 0f).up())
+        assertEquals("は", stroke("は").to(0f, -60f).to(0f, 0f).up())
+    }
+
+    @Test
+    fun renboinJustBeforeLiftingIsIgnored() {
+        assertEquals("こ", stroke("か").to(0f, 30f).to(15f, 30f).up(afterMs = 20))
+        assertEquals("こう", stroke("か").to(0f, 30f).to(15f, 30f).up(afterMs = 60))
+    }
+
+    @Test
+    fun renboinOutputsAreKeyCodeSequences() {
+        val s = stroke("か").to(0f, 30f).to(20f, 50f).to(45f, 50f)
+        assertEquals(KeyAction.MozcSequence("|[;".map { it.code }.toIntArray()), s.engine.release(s.time + 100).action)
+    }
+
+    /** 外来音 A (§14.4.4, §14.9-4): てぃ = right then up, でぃ = right, down, then right. */
+    @Test
+    fun foreignSounds() {
+        assertEquals("てぃ", stroke("た").to(30f, 0f).to(30f, -25f).up())
+        assertEquals("で", stroke("た").to(30f, 0f).to(30f, 25f).up())
+        assertEquals("でぃ", stroke("た").to(30f, 0f).to(30f, 25f).to(55f, 25f).up())
+        // Only on た: け has nothing above it (clear of が's diagonal sector, as above).
+        assertEquals("け", stroke("か").to(40f, 0f).to(40f, -20f).up())
+        assertEquals("てぃ", stroke("た").to(40f, 0f).to(40f, -20f).up())
+        val s = stroke("た").to(30f, 0f).to(30f, 25f).to(55f, 25f)
+        assertEquals(KeyAction.MozcSequence("i[_`".map { it.code }.toIntArray()), s.engine.release(s.time + 100).action)
     }
 }

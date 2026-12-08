@@ -30,7 +30,8 @@ import kotlin.math.hypot
  *    finger lifts are rolled back, so a slip while lifting does not change the kana.
  *    The first direction is not rolled back, so very fast flicks still count.
  *
- * Nodes with [TurnNode.cellMode] (the い段 and below, design notes §13.2) use
+ * Nodes with [TurnNode.cellMode] (every first direction with targets and below,
+ * design notes §13.2 / §14.2.1-3; not the あ段 diagonals) use
  * [stepCell] instead, which tells corners from cells 45° apart: bends are measured
  * from the actual heading of the segment, children are picked by direction from the
  * pivot, and moving back to where the turn happened returns to the parent. On a node
@@ -572,6 +573,14 @@ class TurnEngine(private val root: TurnNode, var thresholds: TurnEngine.Threshol
 
         /** Half width of the sector that accepts "う" after a small ゅ/ょ. */
         const val LONG_VOWEL_HALF_DEG = 50f
+
+        /**
+         * Sector that accepts the 連母音 "う" after a plain up flick (くう, design notes
+         * §14.2.3): 290°–10°, down-right (official figure) to right (the guide), but not
+         * the way back to the middle after a long up flick (≈270°).
+         */
+        const val RENBOIN_UP_CENTER_DEG = 330f
+        const val RENBOIN_UP_HALF_DEG = 40f
 
         /** A child direction opposite to the segment direction (ゃ after a left flick). */
         private fun isReverse(child: Dir8, dir: Dir8): Boolean = angleDiff(child.angle, dir.angle) >= REVERSE_DEG

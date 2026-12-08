@@ -17,10 +17,15 @@ enum class TurnPattern {
     /**
      * アルテ「オリジナル型」(the design notes §11.1 / §11.2 / §11.4 / §11.8):
      * dakuten  あ段 = up-right diagonal, い段 = left then down-left (toward the SW corner),
-     *          う段 = up then left (NW), え段 = right then down (SE), お段 = down then right (SE);
-     * handakuten on the opposite side of the same bubble. Small kana use the dakuten corner.
+     *          う段 = up then left (NW), え段 = right then down (SE),
+     *          お段 = down then down-right (toward the SE corner, §14.9-1);
+     * handakuten on the opposite side of the same bubble: う段 = up then up-right (NE, §14.9-3),
+     * お段 = down then down-left (SW, §14.9-2). Small kana use the dakuten corner.
      * い段 拗音: ゃ = back right, ゅ = up, ょ = down (cells on the sides of the bubble);
      * then "う" = left after ゅ (NW corner of its cell), down-left after ょ (SW corner).
+     * 連母音 (§11.9 / §14.2): "う" on the right side of the う段 / お段 bubble; お段 = down
+     * then right, う段 = up then down-right (right also accepted); the same way again
+     * after the voiced / semi-voiced corner (ご → right, ぐ / ぷ → down-right).
      */
     ORIGINAL {
         override fun spot(first: Dir8?, slot: TurnSlot): TurnSpot? {
@@ -29,9 +34,11 @@ enum class TurnPattern {
                 null -> if (dakuten) TurnSpot(Dir8.NE, Dir8.NE) else TurnSpot(Dir8.NW, Dir8.NW)
                 // Diagonal, so that the cells straight up / down stay free for ゅ / ょ (§13.2.1).
                 Dir8.W -> if (dakuten) TurnSpot(Dir8.SW, Dir8.SW) else TurnSpot(Dir8.NW, Dir8.NW)
-                Dir8.N -> if (dakuten) TurnSpot(Dir8.W, Dir8.NW) else TurnSpot(Dir8.E, Dir8.NE)
+                // Corners are reached diagonally and the right side is left to "う" (§14.2.1);
+                // the う段 dakuten stays straight left (§14.2.5).
+                Dir8.N -> if (dakuten) TurnSpot(Dir8.W, Dir8.NW) else TurnSpot(Dir8.NE, Dir8.NE)
                 Dir8.E -> if (dakuten) TurnSpot(Dir8.S, Dir8.SE) else TurnSpot(Dir8.N, Dir8.NE)
-                Dir8.S -> if (dakuten) TurnSpot(Dir8.E, Dir8.SE) else TurnSpot(Dir8.W, Dir8.SW)
+                Dir8.S -> if (dakuten) TurnSpot(Dir8.SE, Dir8.SE) else TurnSpot(Dir8.SW, Dir8.SW)
                 else -> null
             }
         }
@@ -49,6 +56,19 @@ enum class TurnPattern {
             'ょ' -> TurnSpot(Dir8.SW, Dir8.SW) to Sector(202.5f, TurnEngine.LONG_VOWEL_HALF_DEG)
             else -> null
         }
+
+        override fun renboinSpot(first: Dir8?, parent: TurnSlot?): Pair<TurnSpot, Sector?>? = when (first) {
+            Dir8.S -> TurnSpot(Dir8.E, Dir8.E) to null
+            Dir8.N -> if (parent == null) {
+                // Down-right (official figure) and right (the guide) both count, but not the
+                // way back to the middle after a long up flick (≈270°, §14.2.3).
+                TurnSpot(Dir8.SE, Dir8.E) to Sector(TurnEngine.RENBOIN_UP_CENTER_DEG, TurnEngine.RENBOIN_UP_HALF_DEG)
+            } else {
+                // After ぐ / ぷ only the default sector, so that moving back right still undoes ぐ.
+                TurnSpot(Dir8.SE, Dir8.E) to null
+            }
+            else -> null
+        }
     };
 
     /** The spot of [slot] after a first movement toward [first] (null = center), or null if none. */
@@ -63,6 +83,14 @@ enum class TurnPattern {
 
     /** "う" after the small kana [small]: the move, its guide corner and accepted sector; null if none (ゃ). */
     abstract fun longVowelSpot(small: Char): Pair<TurnSpot, Sector>?
+
+    /**
+     * 連母音 "う" after a first movement toward [first]: below the plain kana when
+     * [parent] is null, otherwise below the target in that slot (ご, ぽ, ぐ, ぷ). The
+     * move, its guide place and the accepted sector (null = the default); null where
+     * the first direction has no 連母音 (only the う段 and お段 have them).
+     */
+    abstract fun renboinSpot(first: Dir8?, parent: TurnSlot?): Pair<TurnSpot, Sector?>?
 }
 
 /**
@@ -80,8 +108,13 @@ enum class TurnPattern {
  * voiced / semi-voiced forms get the cells ゃ ゅ ょ, and ゅ / ょ get "う" below them.
  * The whole い段 subtree is judged with the cell rules ([TurnNode.cellMode]).
  *
- * Later phases (連母音, 外来音, 数字) add children below these nodes, or
- * orthogonal children next to the corner ones, in the same tree.
+ * Phase 4 (連母音・外来音, design notes §14): the う段 / お段 kana of [RENBOIN_BASES] get
+ * "う" on the right side of their bubble, also below their voiced / semi-voiced corner
+ * targets (not below ゔ or small kana). [EXTRAS] adds the few 外来音 (てぃ, でぃ) on
+ * directions left free. Every first direction with targets is judged with the cell
+ * rules, so the う段 / え段 / お段 follow the same rules as the い段 (§14.4.5 (a)).
+ *
+ * Phase 5 (数字) will add children in the same tree.
  */
 object TurnTables {
 
@@ -112,8 +145,32 @@ object TurnTables {
      */
     const val YOUON_BASES = "きしちにひみり"
 
-    /** What a 拗長音 adds after ゅ / ょ, and its guide mark. */
+    /** What a 拗長音 / 連母音 adds, and its guide mark. */
     const val LONG_VOWEL = "う"
+
+    /**
+     * う段 / お段 kana that take a 連母音 "う" (design notes §14.2.4), listed rather than
+     * derived. Their voiced / semi-voiced rule targets (ご, ぽ, ぐ, ぷ …) get it too.
+     */
+    const val RENBOIN_BASES = "おこそとのほもよろ" + "うくすつぬふむゆる"
+
+    /**
+     * A 外来音 target placed by hand (design notes §14.4, mozkey's own extension, not
+     * part of the official TFEi): below the first-direction kana when [under] is null,
+     * otherwise below its child with that output.
+     */
+    class Extra(val under: String?, val turn: Dir8, val corner: Dir8, val output: String, val mark: String)
+
+    /**
+     * 外来音, keyed by the first-direction kana (design notes §14.4.4, group A only,
+     * §14.9-4). They only take directions no rule uses; the tests check none is dropped.
+     */
+    val EXTRAS: Map<Char, List<Extra>> = mapOf(
+        'て' to listOf(
+            Extra(null, Dir8.N, Dir8.NE, "てぃ", "ぃ"),
+            Extra("で", Dir8.E, Dir8.E, "でぃ", "ぃ"),
+        ),
+    )
 
     /**
      * Exceptions to the rules, keyed by the plain kana. う has both a small form and a
@@ -165,19 +222,23 @@ object TurnTables {
             val dir = Dir8.ofFlick(index)
             val kana = labels[index + 1]
             val youon = pattern.youonSpots(dir)
-            val children = if (youon == null) {
-                turnChildren(kana, dir, pattern)
-            } else {
-                cellChildren(kana, dir, youon, pattern)
-            }
+            val children = withExtras(
+                kana,
+                when {
+                    youon != null -> cellChildren(kana, dir, youon, pattern)
+                    pattern.renboinSpot(dir, null) != null -> vowelChildren(kana, dir, pattern)
+                    else -> turnChildren(kana, dir, pattern, cellMode = true)
+                },
+            )
             if (children.isNotEmpty()) hasTurns = true
             rootChildren[dir] = TurnNode(
                 output = flick.label,
                 action = flick.action,
                 guideAt = dir,
                 children = children,
-                // The い段 is judged with the cell rules (design notes §13.2).
-                cellMode = youon != null && children.isNotEmpty(),
+                // Every first direction is judged with the cell rules (design notes §13.2,
+                // §14.2.1-3, §14.4.5 (a)); the center targets (が) keep the plain rules.
+                cellMode = children.isNotEmpty(),
             )
         }
         val centerTargets = turnChildren(labels[0], null, pattern)
@@ -191,8 +252,16 @@ object TurnTables {
         return TurnNode(output = labels[0].toString(), action = action, children = rootChildren)
     }
 
-    /** Corner targets of [kana] reached after a first movement toward [first] (null = center). */
-    private fun turnChildren(kana: Char, first: Dir8?, pattern: TurnPattern): Map<Dir8, TurnNode> {
+    /**
+     * Corner targets of [kana] reached after a first movement toward [first] (null =
+     * center), judged with the cell rules when [cellMode].
+     */
+    private fun turnChildren(
+        kana: Char,
+        first: Dir8?,
+        pattern: TurnPattern,
+        cellMode: Boolean = false,
+    ): Map<Dir8, TurnNode> {
         val result = LinkedHashMap<Dir8, TurnNode>()
         for (target in targetsOf(kana)) {
             val spot = pattern.spot(first, target.slot) ?: continue
@@ -206,6 +275,98 @@ object TurnTables {
                 mark = target.mark,
                 style = GuideStyle.CORNER_MARK,
                 guideAt = spot.corner,
+                cellMode = cellMode,
+            )
+        }
+        return result
+    }
+
+    /**
+     * Children of an う段 / お段 kana (design notes §14.2 / §14.3), all judged with the
+     * cell rules: the corner targets as in [turnChildren], and for [RENBOIN_BASES] the
+     * 連母音 "う", also below the voiced / semi-voiced rule targets (ごう, ぷう). Targets
+     * from [OVERRIDES] (ゔ, ぅ) and small kana get no "う".
+     */
+    private fun vowelChildren(kana: Char, first: Dir8, pattern: TurnPattern): Map<Dir8, TurnNode> {
+        val hasRenboin = kana in RENBOIN_BASES
+        val result = LinkedHashMap<Dir8, TurnNode>()
+        for (target in targetsOf(kana)) {
+            val spot = pattern.spot(first, target.slot) ?: continue
+            val codes = FlickCodes.encode(target.output) ?: continue
+            if (spot.turn in result) continue
+            val voiced = kana !in OVERRIDES && (
+                target.output.single() in FlickCodes.DAKUTEN_PAIRS ||
+                    target.output.single() in FlickCodes.HANDAKUTEN_PAIRS
+                )
+            val below = if (hasRenboin && voiced) renboin(target.output, first, target.slot, pattern) else null
+            result[spot.turn] = TurnNode(
+                output = target.output,
+                action = KeyAction.MozcSequence(codes),
+                mark = target.mark,
+                style = GuideStyle.CORNER_MARK,
+                guideAt = spot.corner,
+                children = below?.let { mapOf(it) } ?: emptyMap(),
+                cellMode = true,
+            )
+        }
+        if (hasRenboin) {
+            renboin(kana.toString(), first, null, pattern)?.let { (dir, node) ->
+                if (dir !in result) result[dir] = node // the tests check there are no collisions
+            }
+        }
+        return result
+    }
+
+    /**
+     * The 連母音 [base] + "う" below [base] (slot [parent], null = the plain kana): a
+     * corner mark, drawn on the right side of the frame (never a [GuideStyle.CELL], which
+     * the flick grid would take for a place, §14.1.3).
+     */
+    private fun renboin(base: String, first: Dir8, parent: TurnSlot?, pattern: TurnPattern): Pair<Dir8, TurnNode>? {
+        val (spot, sector) = pattern.renboinSpot(first, parent) ?: return null
+        val output = base + LONG_VOWEL
+        val codes = FlickCodes.encode(output) ?: return null
+        return spot.turn to TurnNode(
+            output = output,
+            action = KeyAction.MozcSequence(codes),
+            mark = LONG_VOWEL,
+            style = GuideStyle.CORNER_MARK,
+            guideAt = spot.corner,
+            cellMode = true,
+            accept = sector,
+        )
+    }
+
+    /** [children] of the first-direction kana [kana] with its [EXTRAS] added where their direction is free. */
+    private fun withExtras(kana: Char, children: Map<Dir8, TurnNode>): Map<Dir8, TurnNode> {
+        val extras = EXTRAS[kana] ?: return children
+        val result = LinkedHashMap(children)
+        for (extra in extras) {
+            val codes = FlickCodes.encode(extra.output) ?: continue
+            val node = TurnNode(
+                output = extra.output,
+                action = KeyAction.MozcSequence(codes),
+                mark = extra.mark,
+                style = GuideStyle.CORNER_MARK,
+                guideAt = extra.corner,
+                cellMode = true,
+            )
+            if (extra.under == null) {
+                if (extra.turn !in result) result[extra.turn] = node // the tests check none is dropped
+                continue
+            }
+            val (key, parent) = result.entries.firstOrNull { it.value.output == extra.under } ?: continue
+            if (extra.turn in parent.children) continue
+            result[key] = TurnNode(
+                output = parent.output,
+                action = parent.action,
+                label = parent.label,
+                mark = parent.mark,
+                style = parent.style,
+                guideAt = parent.guideAt,
+                children = LinkedHashMap(parent.children).apply { put(extra.turn, node) },
+                cellMode = parent.cellMode,
+                accept = parent.accept,
             )
         }
         return result

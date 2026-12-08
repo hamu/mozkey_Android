@@ -29,10 +29,13 @@ class TurnTablesTest {
     private fun allTurnTargets(): List<TurnNode> =
         keys.values.mapNotNull { it.turnRoot }.flatMap { root -> descendants(root).filter { it.style != GuideStyle.BUBBLE } }
 
-    /** The Phase 1 (TFSi) targets: corner marks on the center and on the first-direction bubbles. */
+    /** The Phase 1 (TFSi) marks. */
+    private val tfsiMarks = setOf(TurnTables.MARK_DAKUTEN, TurnTables.MARK_HANDAKUTEN, TurnTables.MARK_SMALL)
+
+    /** The Phase 1 (TFSi) targets: corner marks ゛ ゜ 小 on the center and on the first-direction bubbles. */
     private fun cornerTargets(): List<TurnNode> =
         keys.values.mapNotNull { it.turnRoot }.flatMap { root ->
-            (listOf(root) + root.children.values).flatMap { it.children.values }.filter { it.style == GuideStyle.CORNER_MARK }
+            (listOf(root) + root.children.values).flatMap { it.children.values }.filter { it.mark in tfsiMarks }
         }
 
     private fun codes(node: TurnNode): String {
@@ -49,7 +52,7 @@ class TurnTablesTest {
         assertTarget(ka, Dir8.W, Dir8.SW, "ぎ", Dir8.SW, "゛") // §13.9-1: down-left, no longer straight down
         assertTarget(ka, Dir8.N, Dir8.W, "ぐ", Dir8.NW, "゛")
         assertTarget(ka, Dir8.E, Dir8.S, "げ", Dir8.SE, "゛")
-        assertTarget(ka, Dir8.S, Dir8.E, "ご", Dir8.SE, "゛")
+        assertTarget(ka, Dir8.S, Dir8.SE, "ご", Dir8.SE, "゛") // §14.9-1: down-right, no longer right
     }
 
     @Test
@@ -58,9 +61,9 @@ class TurnTablesTest {
         assertTarget(ha, null, Dir8.NE, "ば", Dir8.NE, "゛")
         assertTarget(ha, null, Dir8.NW, "ぱ", Dir8.NW, "゜")
         assertTarget(ha, Dir8.W, Dir8.NW, "ぴ", Dir8.NW, "゜") // §13.9-1: up-left, no longer straight up
-        assertTarget(ha, Dir8.N, Dir8.E, "ぷ", Dir8.NE, "゜")
+        assertTarget(ha, Dir8.N, Dir8.NE, "ぷ", Dir8.NE, "゜") // §14.9-3: up-right, no longer right
         assertTarget(ha, Dir8.E, Dir8.N, "ぺ", Dir8.NE, "゜")
-        assertTarget(ha, Dir8.S, Dir8.W, "ぽ", Dir8.SW, "゜")
+        assertTarget(ha, Dir8.S, Dir8.SW, "ぽ", Dir8.SW, "゜") // §14.9-2: down-left, no longer left
         assertTarget(ha, Dir8.E, Dir8.S, "べ", Dir8.SE, "゛")
     }
 
@@ -70,13 +73,13 @@ class TurnTablesTest {
         assertTarget(a, null, Dir8.NE, "ぁ", Dir8.NE, "小")
         assertTarget(a, Dir8.W, Dir8.SW, "ぃ", Dir8.SW, "小")
         assertTarget(a, Dir8.N, Dir8.W, "ぅ", Dir8.NW, "小")
-        assertTarget(a, Dir8.N, Dir8.E, "ゔ", Dir8.NE, "゛") // exception table
+        assertTarget(a, Dir8.N, Dir8.NE, "ゔ", Dir8.NE, "゛") // exception table
         assertTarget(a, Dir8.E, Dir8.S, "ぇ", Dir8.SE, "小")
-        assertTarget(a, Dir8.S, Dir8.E, "ぉ", Dir8.SE, "小")
+        assertTarget(a, Dir8.S, Dir8.SE, "ぉ", Dir8.SE, "小")
         val ya = root("や")
         assertTarget(ya, null, Dir8.NE, "ゃ", Dir8.NE, "小")
         assertTarget(ya, Dir8.N, Dir8.W, "ゅ", Dir8.NW, "小")
-        assertTarget(ya, Dir8.S, Dir8.E, "ょ", Dir8.SE, "小")
+        assertTarget(ya, Dir8.S, Dir8.SE, "ょ", Dir8.SE, "小")
         assertTrue(ya.children.getValue(Dir8.W).children.isEmpty()) // "("
     }
 
@@ -84,15 +87,19 @@ class TurnTablesTest {
     fun outOfScopeTargets() {
         // っ belongs to the trim flick, ゎ is not offered.
         val tsu = root("た").children.getValue(Dir8.N)
-        assertEquals(listOf("づ"), tsu.children.values.map { it.output })
+        assertEquals(listOf("づ", "つう"), tsu.children.values.map { it.output })
         assertNull(keys.getValue("わ").turnRoot)
         // Rows without any turn target keep the plain flick in both styles.
         assertNull(keys.getValue("、").turnRoot)
-        // な・ま・ら have turn targets only below their い段 (にゃ, みゅ, りょう …).
+        // な・ま・ら have turn targets only below their い段 (にゃ, みゅ, りょう …) and the
+        // 連母音 of their う段 / お段 (ぬう, もう …); nothing on the あ段 or え段.
         for (label in listOf("な", "ま", "ら")) {
             val root = root(label)
-            assertTrue(label, root.children.filterKeys { it != Dir8.W }.values.all { it.children.isEmpty() })
+            assertTrue(label, root.children.getValue(Dir8.E).children.isEmpty())
+            assertTrue(label, root.children.values.none { it.style == GuideStyle.CORNER_MARK })
             assertEquals(label, 3, root.children.getValue(Dir8.W).children.size)
+            assertEquals(label, listOf(Dir8.SE), root.children.getValue(Dir8.N).children.keys.toList())
+            assertEquals(label, listOf(Dir8.E), root.children.getValue(Dir8.S).children.keys.toList())
         }
     }
 
@@ -134,14 +141,14 @@ class TurnTablesTest {
             assertEquals(key.label, TurnTables.targetsOf(labels[0]).size, centerTargets)
             for (index in Key.LEFT..Key.DOWN) {
                 val node = root.children[Dir8.ofFlick(index)] ?: continue
-                val corners = node.children.values.count { it.style == GuideStyle.CORNER_MARK }
+                val corners = node.children.values.count { it.mark in tfsiMarks }
                 assertEquals(labels[index + 1].toString(), TurnTables.targetsOf(labels[index + 1]).size, corners)
             }
         }
         // あ行: 5 small + ゔ, や行: 3 small, か・さ・た行: 15 voiced, は行: 5 voiced + 5 semi-voiced.
         assertEquals(5 + 1 + 3 + 15 + 10, cornerTargets().size)
-        // Plus 60 拗音・拗長音 (§13.3).
-        assertEquals(5 + 1 + 3 + 15 + 10 + 60, allTurnTargets().size)
+        // Plus 60 拗音・拗長音 (§13.3), 28 連母音 (§14.3) and 2 外来音 (§14.4.4 A).
+        assertEquals(5 + 1 + 3 + 15 + 10 + 60 + 28 + 2, allTurnTargets().size)
     }
 
     // ---- 拗音・拗長音 (design notes §13.3 / §13.4) -------------------------------------
@@ -230,40 +237,219 @@ class TurnTablesTest {
         assertTrue(root("や").children.getValue(Dir8.W).children.isEmpty())
     }
 
-    /** The cell rules apply to the い段 and below, and nowhere else. */
+    /**
+     * The cell rules apply to every first direction with targets and everything below
+     * it (the い段 since Phase 3, the う段 / え段 / お段 since Phase 4, §14.2.1-3 /
+     * §14.4.5 (a)); never to the root or the あ段 diagonals (が).
+     */
     @Test
-    fun cellModeOnlyBelowTheIDan() {
+    fun cellModeBelowEveryFirstDirection() {
         for (key in keys.values) {
             val root = key.turnRoot ?: continue
             assertTrue(key.label, !root.cellMode)
             for ((dir, node) in root.children) {
-                val inIDan = dir == Dir8.W && node.children.isNotEmpty()
-                assertEquals("${key.label} $dir", inIDan, node.cellMode)
-                for (below in descendants(node)) assertEquals("${key.label} ${below.output}", inIDan, below.cellMode)
+                if (node.style != GuideStyle.BUBBLE) {
+                    assertTrue("${key.label} ${node.output}", !node.cellMode)
+                    continue
+                }
+                assertEquals("${key.label} $dir", node.children.isNotEmpty(), node.cellMode)
+                for (below in descendants(node)) assertTrue("${key.label} ${below.output}", below.cellMode)
             }
         }
     }
 
     /**
-     * Outside the い段 the tree is exactly the Phase 1 / 2 one: the rule targets on
-     * their corners, nothing below them (snapshot against the rules).
+     * The あ段 is exactly the Phase 1 / 2 tree (the rule targets on their diagonal
+     * corners, nothing below them); the え段 too, apart from the cell rules and the
+     * 外来音 of て (snapshot against the rules).
      */
     @Test
     fun otherDirectionsAreUnchanged() {
         for ((labels, _) in FlickCodes.KANA_KEYS) {
             val root = keys.getValue(labels[0].toString()).turnRoot ?: continue
-            val firsts = listOf<Dir8?>(null, Dir8.N, Dir8.E, Dir8.S)
-            for (first in firsts) {
-                val kana = if (first == null) labels[0] else labels[listOf(Dir8.W, Dir8.N, Dir8.E, Dir8.S).indexOf(first) + 1]
+            for (first in listOf<Dir8?>(null, Dir8.E)) {
+                val kana = if (first == null) labels[0] else labels[3]
                 val parent = if (first == null) root else root.children[first] ?: continue
-                val actual = parent.children.values.filter { it.style != GuideStyle.BUBBLE }
-                    .map { listOf(it.output, it.mark, it.guideAt, it.children.size, it.cellMode, it.accept) }
+                val extras = TurnTables.EXTRAS[kana].orEmpty()
+                val actual = parent.children.values
+                    .filter { it.style != GuideStyle.BUBBLE && extras.none { e -> e.under == null && e.output == it.output } }
+                    .map {
+                        val rest = it.children.values.filter { c -> extras.none { e -> e.under == it.output && e.output == c.output } }
+                        listOf(it.output, it.mark, it.guideAt, rest.size, it.cellMode, it.accept)
+                    }
                 val expected = TurnTables.targetsOf(kana).map {
                     val spot = TurnPattern.ORIGINAL.spot(first, it.slot)!!
                     assertEquals(it.output, parent.children[spot.turn]!!.output)
-                    listOf(it.output, it.mark, spot.corner, 0, false, null)
+                    listOf(it.output, it.mark, spot.corner, 0, first != null, null)
                 }
                 assertEquals("$labels $first", expected, actual)
+            }
+        }
+    }
+
+    /** The い段 subtrees are the Phase 3 ones: corner targets plus 5 拗音 nodes per base (§13.3). */
+    @Test
+    fun iDanIsUnchanged() {
+        for ((labels, _) in FlickCodes.KANA_KEYS) {
+            val root = keys.getValue(labels[0].toString()).turnRoot ?: continue
+            val i = root.children[Dir8.W] ?: continue
+            val kana = labels[1]
+            val targets = TurnTables.targetsOf(kana)
+            val voiced = targets.count {
+                it.output.single() in FlickCodes.DAKUTEN_PAIRS || it.output.single() in FlickCodes.HANDAKUTEN_PAIRS
+            }
+            val expected = targets.size + if (kana in TurnTables.YOUON_BASES) (1 + voiced) * 5 else 0
+            assertEquals(labels, expected, descendants(i).size)
+            assertTrue(labels, descendants(i).none { it.mark == "ぃ" })
+            assertTrue(labels, descendants(i).filter { it.mark == TurnTables.LONG_VOWEL }.all { it.output.dropLast(1).last() in "ゅょ" })
+        }
+    }
+
+    // ---- 連母音 (design notes §14.2 / §14.3) ------------------------------------------
+
+    /** Keys whose う段 and お段 kana take 連母音. */
+    private val vowelKeys = listOf("あ", "か", "さ", "た", "な", "は", "ま", "や", "ら")
+
+    /** All 28 outputs, their paths, sectors and key codes (the table of §14.3). */
+    @Test
+    fun renboinOutputs() {
+        val expected = mapOf(
+            // お段: D →E, D →SE →E, D →SW →E
+            "おう" to "@;", "こう" to "|;", "そう" to "~;", "とう" to "$;", "のう" to "%;",
+            "ほう" to "&;", "もう" to "s;", "よう" to "^;", "ろう" to "z;",
+            "ごう" to "|[;", "ぞう" to "~[;", "どう" to "$[;", "ぼう" to "&[;", "ぽう" to "&];",
+            // う段: U →SE, U →W →SE, U →NE →SE
+            "うう" to ";;", "くう" to "b;", "すう" to "e;", "つう" to "h;", "ぬう" to "k;",
+            "ふう" to "n;", "むう" to "q;", "ゆう" to "u;", "るう" to "x;",
+            "ぐう" to "b[;", "ずう" to "e[;", "づう" to "h[;", "ぶう" to "n[;", "ぷう" to "n];",
+        )
+        val found = LinkedHashMap<String, TurnNode>()
+        for (label in vowelKeys) {
+            val root = root(label)
+            val o = root.children.getValue(Dir8.S)
+            val u = root.children.getValue(Dir8.N)
+            // Plain: お段 right, う段 down-right accepting 290°–10°.
+            val ou = o.children.getValue(Dir8.E)
+            assertEquals(o.output + "う", ou.output)
+            assertNull(ou.accept)
+            found[ou.output] = ou
+            val uu = u.children.getValue(Dir8.SE)
+            assertEquals(u.output + "う", uu.output)
+            assertEquals(TurnEngine.RENBOIN_UP_CENTER_DEG, uu.accept!!.centerDeg, 0.001f)
+            assertEquals(TurnEngine.RENBOIN_UP_HALF_DEG, uu.accept!!.halfDeg, 0.001f)
+            found[uu.output] = uu
+            // Voiced / semi-voiced: the same way again below the corner (default sector).
+            for ((corner, turn) in listOf(Dir8.SE to Dir8.E, Dir8.SW to Dir8.E)) {
+                val v = o.children[corner] ?: continue
+                if (v.mark == TurnTables.MARK_SMALL) {
+                    assertTrue(v.output, v.children.isEmpty())
+                    continue
+                }
+                val vu = v.children.getValue(turn)
+                assertEquals(v.output + "う", vu.output)
+                assertNull(vu.accept)
+                found[vu.output] = vu
+            }
+            for ((corner, turn) in listOf(Dir8.W to Dir8.SE, Dir8.NE to Dir8.SE)) {
+                val v = u.children[corner] ?: continue
+                if (v.mark == TurnTables.MARK_SMALL || v.output == "ゔ") {
+                    assertTrue(v.output, v.children.isEmpty())
+                    continue
+                }
+                val vu = v.children.getValue(turn)
+                assertEquals(v.output + "う", vu.output)
+                assertNull(vu.accept)
+                found[vu.output] = vu
+            }
+        }
+        assertEquals(expected.keys, found.keys)
+        for ((output, node) in found) {
+            assertEquals(output, expected.getValue(output), codes(node))
+            assertEquals(output, GuideStyle.CORNER_MARK, node.style)
+            assertEquals(output, Dir8.E, node.guideAt)
+            assertEquals(output, TurnTables.LONG_VOWEL, node.mark)
+            assertTrue(output, node.cellMode)
+            assertTrue(output, node.children.isEmpty())
+        }
+        // Every 連母音 in the tree is one of these.
+        val all = allTurnTargets().filter { it.mark == TurnTables.LONG_VOWEL && it.output.dropLast(1).last() !in "ゅょ" }
+        assertEquals(28, all.size)
+    }
+
+    /** No "う" below ゔ or small kana (ゔう, ぅう, ぉう, ゅう, ょう are not 連母音, §14.2.4). */
+    @Test
+    fun noRenboinBelowOverridesOrSmallKana() {
+        val a = root("あ")
+        assertTrue(a.children.getValue(Dir8.N).children.getValue(Dir8.NE).children.isEmpty()) // ゔ
+        assertTrue(a.children.getValue(Dir8.N).children.getValue(Dir8.W).children.isEmpty()) // ぅ
+        assertTrue(a.children.getValue(Dir8.S).children.getValue(Dir8.SE).children.isEmpty()) // ぉ
+        val ya = root("や")
+        assertTrue(ya.children.getValue(Dir8.N).children.getValue(Dir8.W).children.isEmpty()) // ゅ
+        assertTrue(ya.children.getValue(Dir8.S).children.getValue(Dir8.SE).children.isEmpty()) // ょ
+        for (output in listOf("ゔう", "ぅう", "ぉう")) {
+            assertTrue(output, allTurnTargets().none { it.output == output })
+        }
+    }
+
+    /** Each う段 / お段 node uses distinct directions: corners diagonal, "う" right (§14.2.1). */
+    @Test
+    fun noCollisionsInTheUAndODan() {
+        assertEquals(setOf(Dir8.SE, Dir8.E), root("か").children.getValue(Dir8.S).children.keys)
+        assertEquals(setOf(Dir8.SE, Dir8.SW, Dir8.E), root("は").children.getValue(Dir8.S).children.keys)
+        assertEquals(setOf(Dir8.W, Dir8.SE), root("か").children.getValue(Dir8.N).children.keys)
+        assertEquals(setOf(Dir8.W, Dir8.NE, Dir8.SE), root("は").children.getValue(Dir8.N).children.keys)
+        assertEquals(setOf(Dir8.W, Dir8.NE, Dir8.SE), root("あ").children.getValue(Dir8.N).children.keys)
+        // Straight left after a down flick stays free for the numbers (Phase 5, §14.9-2).
+        for (label in vowelKeys) assertNull(label, root(label).children.getValue(Dir8.S).children[Dir8.W])
+    }
+
+    /** "う" is never a cell: the flick grid would take the け quadrant for it (§14.1.3). */
+    @Test
+    fun renboinIsNotACell() {
+        for (key in keys.values) {
+            val root = key.turnRoot ?: continue
+            for (dir in listOf(Dir8.N, Dir8.E, Dir8.S)) {
+                val node = root.children[dir] ?: continue
+                assertTrue("${key.label} $dir", (listOf(node) + descendants(node)).none { it.style == GuideStyle.CELL })
+            }
+        }
+    }
+
+    // ---- 外来音 (design notes §14.4, group A) ------------------------------------------
+
+    @Test
+    fun foreignSounds() {
+        val te = root("た").children.getValue(Dir8.E)
+        val ti = te.children.getValue(Dir8.N)
+        assertEquals("てぃ", ti.output)
+        assertEquals("i_`", codes(ti))
+        assertEquals(Dir8.NE, ti.guideAt)
+        assertEquals("ぃ", ti.mark)
+        assertEquals(GuideStyle.CORNER_MARK, ti.style)
+        assertTrue(ti.cellMode)
+        val de = te.children.getValue(Dir8.S)
+        assertEquals("で", de.output)
+        val di = de.children.getValue(Dir8.E)
+        assertEquals("でぃ", di.output)
+        assertEquals("i[_`", codes(di))
+        assertEquals(Dir8.E, di.guideAt)
+        assertEquals("ぃ", di.mark)
+        assertTrue(di.cellMode)
+        // Group B is not offered (§14.9-4).
+        assertEquals(setOf(Dir8.E), de.children.keys)
+        for (output in listOf("でゅ", "とぅ", "どぅ")) assertTrue(output, allTurnTargets().none { it.output == output })
+    }
+
+    /** Every 外来音 was placed: none collided with a rule target. */
+    @Test
+    fun noExtraIsDropped() {
+        for ((kana, extras) in TurnTables.EXTRAS) {
+            val (labels, _) = FlickCodes.KANA_KEYS.entries.first { kana in it.key.substring(1) }
+            val first = Dir8.ofFlick(labels.indexOf(kana) - 1)
+            val node = root(labels[0].toString()).children.getValue(first)
+            for (extra in extras) {
+                val parent = if (extra.under == null) node else node.children.values.single { it.output == extra.under }
+                assertEquals(extra.output, parent.children[extra.turn]?.output)
             }
         }
     }
