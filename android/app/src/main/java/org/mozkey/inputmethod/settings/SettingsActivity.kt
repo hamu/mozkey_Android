@@ -124,6 +124,7 @@ class SettingsActivity : Activity() {
                     prefs.keyBorders,
                 ) { prefs.keyBorders = it },
                 heightBlock(),
+                *dockBlocks(),
                 ui.toggleRow(
                     getString(R.string.settings_flick_preview), null, prefs.flickPreview,
                 ) { prefs.flickPreview = it },
@@ -290,6 +291,75 @@ class SettingsActivity : Activity() {
     }
 
     /**
+     * Side dock: a left / center / right choice, then the docked width slider
+     * (60–90 % in steps of 5). The slider is greyed out while centered, since the
+     * keyboard then takes the full width. Both apply to an open keyboard at once.
+     */
+    private fun dockBlocks(): Array<View> {
+        val docks = listOf(KeyboardDock.LEFT, KeyboardDock.CENTER, KeyboardDock.RIGHT)
+        val widthBlock = dockWidthBlock()
+        fun enableWidth(dock: KeyboardDock) {
+            val enabled = dock != KeyboardDock.CENTER
+            ui.setRowEnabled(widthBlock.row, enabled)
+            widthBlock.controls.forEach { it.isEnabled = enabled }
+        }
+        val choice = ui.choiceRow(
+            getString(R.string.settings_dock),
+            getString(R.string.settings_dock_note),
+            listOf(
+                getString(R.string.settings_dock_left),
+                getString(R.string.settings_dock_center),
+                getString(R.string.settings_dock_right),
+            ),
+            docks.indexOf(prefs.keyboardDock),
+        ) { index ->
+            prefs.keyboardDock = docks[index]
+            enableWidth(docks[index])
+        }
+        enableWidth(prefs.keyboardDock)
+        return arrayOf(choice, widthBlock.row)
+    }
+
+    private class SliderBlock(val row: View, val controls: List<View>)
+
+    /** Slider for the width of the docked keyboard, in steps of 5 % of the screen width. */
+    private fun dockWidthBlock(): SliderBlock {
+        val label = ui.label("")
+        fun show(percent: Int) {
+            label.text = getString(R.string.settings_dock_width, percent)
+        }
+        val steps = (Prefs.MAX_DOCK_WIDTH_PERCENT - Prefs.MIN_DOCK_WIDTH_PERCENT) / DOCK_WIDTH_STEP
+        val slider = SeekBar(this).apply {
+            max = steps
+            progress = (prefs.keyboardDockWidthPercent - Prefs.MIN_DOCK_WIDTH_PERCENT) / DOCK_WIDTH_STEP
+            minimumHeight = ui.dp(48f)
+            ui.tint(this)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                    val percent = Prefs.MIN_DOCK_WIDTH_PERCENT + progress * DOCK_WIDTH_STEP
+                    show(percent)
+                    // Applied while dragging, so an open keyboard resizes live.
+                    if (fromUser) prefs.keyboardDockWidthPercent = percent
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) {}
+
+                override fun onStopTrackingTouch(seekBar: SeekBar) {}
+            })
+        }
+        show(prefs.keyboardDockWidthPercent)
+        val reset = ui.secondaryButton(getString(R.string.settings_dock_width_reset)) {
+            prefs.keyboardDockWidthPercent = Prefs.DEFAULT_DOCK_WIDTH_PERCENT
+            slider.progress = (Prefs.DEFAULT_DOCK_WIDTH_PERCENT - Prefs.MIN_DOCK_WIDTH_PERCENT) / DOCK_WIDTH_STEP
+        }
+        val resetRow = LinearLayout(this).apply {
+            gravity = Gravity.END
+            addView(reset)
+        }
+        return SliderBlock(ui.block(label, slider, resetRow), listOf(slider, reset))
+    }
+
+    /**
      * Ten-step slider for how easily a touch turns into a flick. Further right is more
      * sensitive, i.e. a shorter threshold, so the steps run from the largest dp value down.
      */
@@ -371,6 +441,7 @@ class SettingsActivity : Activity() {
 
     private companion object {
         const val HEIGHT_STEP = 5
+        const val DOCK_WIDTH_STEP = 5
         const val THEME_COLUMNS = 4
     }
 }

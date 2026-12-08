@@ -255,18 +255,67 @@ class Ui(private val context: Context) {
             gravity = Gravity.CENTER
             minHeight = dp(44f)
             setPadding(dp(20f), 0, dp(20f), 0)
-            background = RippleDrawable(
-                ColorStateList.valueOf(ripple),
-                GradientDrawable().apply {
-                    setColor(fill)
-                    cornerRadius = dp(22f).toFloat()
-                },
-                null,
-            )
+            background = pillBackground(fill)
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
         }
+
+    private fun pillBackground(fill: Int) = RippleDrawable(
+        ColorStateList.valueOf(ripple),
+        GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(22f).toFloat()
+        },
+        null,
+    )
+
+    /**
+     * One-of-several choice: a title over a row of equal-width pills, the chosen
+     * one filled with the accent color. Tapping a pill selects it and calls
+     * [onChange] with its index (only when the choice actually changes).
+     */
+    fun choiceRow(
+        title: String,
+        subtitle: String?,
+        labels: List<String>,
+        selected: Int,
+        onChange: (Int) -> Unit,
+    ): LinearLayout {
+        val pills = ArrayList<TextView>(labels.size)
+        var current = selected
+        fun paint() {
+            pills.forEachIndexed { index, pill ->
+                val on = index == current
+                pill.isSelected = on
+                pill.setTextColor(if (on) onAccent else text)
+                pill.background = pillBackground(if (on) accent else divider)
+            }
+        }
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10f), 0, 0)
+        }
+        labels.forEachIndexed { index, label ->
+            val pill = pill(label, divider, text) {
+                if (current != index) {
+                    current = index
+                    paint()
+                    onChange(index)
+                }
+            }.apply {
+                setPadding(dp(8f), 0, dp(8f), 0)
+                maxLines = 1
+                contentDescription = "$title: $label"
+            }
+            pills.add(pill)
+            row.addView(pill, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (index > 0) marginStart = dp(8f)
+            })
+        }
+        paint()
+        return block(titleBlock(title, subtitle), row)
+    }
 
     private companion object {
         const val TAG_SUBTITLE = "subtitle"

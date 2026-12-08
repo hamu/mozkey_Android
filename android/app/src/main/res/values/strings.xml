@@ -69,6 +69,13 @@
     <string name="theme_navy">ネイビー</string>
     <string name="settings_keyboard_height">キーボードの高さ: %1$d%%</string>
     <string name="settings_keyboard_height_reset">標準に戻す</string>
+    <string name="settings_dock">キーボードの位置</string>
+    <string name="settings_dock_note">左右に寄せると、変換候補の欄とキーボードが下の幅に縮んで片側に寄ります。中央のときは画面の全幅です。</string>
+    <string name="settings_dock_left">左寄せ</string>
+    <string name="settings_dock_center">中央</string>
+    <string name="settings_dock_right">右寄せ</string>
+    <string name="settings_dock_width">寄せたときの幅: %1$d%%</string>
+    <string name="settings_dock_width_reset">標準に戻す</string>
 
     <string name="settings_flick_preview">フリック中に上下左右の文字を表示する</string>
     <string name="settings_flick_sensitivity">フリック感度: %1$d / %2$d（%3$d dp）</string>

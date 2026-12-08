@@ -44,6 +44,25 @@ class Prefs(context: Context) {
             value.coerceIn(MIN_KEYBOARD_HEIGHT_PERCENT, MAX_KEYBOARD_HEIGHT_PERCENT),
         ).apply()
 
+    /**
+     * Side dock: where the candidate bar and keyboard sit across the screen.
+     * Stored as "left" / "center" / "right"; anything else reads as center (full width).
+     * Kept on every screen width, including narrow ones (owner's decision).
+     */
+    var keyboardDock: KeyboardDock
+        get() = KeyboardDock.fromStored(runCatching { raw.getString(KEY_KEYBOARD_DOCK, null) }.getOrNull())
+        set(value) = raw.edit().putString(KEY_KEYBOARD_DOCK, value.stored).apply()
+
+    /** Width of the docked input view in percent of the screen width. Unused when centered. */
+    var keyboardDockWidthPercent: Int
+        get() = runCatching { raw.getInt(KEY_KEYBOARD_DOCK_WIDTH, DEFAULT_DOCK_WIDTH_PERCENT) }
+            .getOrDefault(DEFAULT_DOCK_WIDTH_PERCENT)
+            .coerceIn(MIN_DOCK_WIDTH_PERCENT, MAX_DOCK_WIDTH_PERCENT)
+        set(value) = raw.edit().putInt(
+            KEY_KEYBOARD_DOCK_WIDTH,
+            value.coerceIn(MIN_DOCK_WIDTH_PERCENT, MAX_DOCK_WIDTH_PERCENT),
+        ).apply()
+
     /** Shows the flick targets around a pressed flick key. */
     var flickPreview: Boolean
         get() = raw.getBoolean(KEY_FLICK_PREVIEW, true)
@@ -140,6 +159,11 @@ class Prefs(context: Context) {
         const val DEFAULT_KEYBOARD_HEIGHT_PERCENT = 100
         const val MIN_KEYBOARD_HEIGHT_PERCENT = 70
         const val MAX_KEYBOARD_HEIGHT_PERCENT = 150
+        const val KEY_KEYBOARD_DOCK = "keyboard_dock"
+        const val KEY_KEYBOARD_DOCK_WIDTH = "keyboard_dock_width_percent"
+        const val DEFAULT_DOCK_WIDTH_PERCENT = 75
+        const val MIN_DOCK_WIDTH_PERCENT = 60
+        const val MAX_DOCK_WIDTH_PERCENT = 90
 
         /**
          * Selectable flick thresholds in dp, smallest (most sensitive) first. Steps grow with the

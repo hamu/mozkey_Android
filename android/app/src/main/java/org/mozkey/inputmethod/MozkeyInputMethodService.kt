@@ -66,6 +66,9 @@ class MozkeyInputMethodService :
     private var keyboardView: KeyboardView? = null
     private var candidateBar: CandidateBarView? = null
 
+    /** Left space, panel (candidate bar + keyboard) and right space of the input view. */
+    private var dockViews: Array<View>? = null
+
     private var mode = KeyboardMode.KANA_FLICK
     private var shift = ShiftState.OFF
     private var enterLabel = KeyboardLayouts.LABEL_ENTER
@@ -139,13 +142,29 @@ class MozkeyInputMethodService :
 
     override fun onCreateInputView(): View {
         val theme = Theme.from(this)
+        // Side dock: the candidate bar and the keyboard live in one vertical panel,
+        // placed in a horizontal row between two spacers. Weights share out the
+        // width in percent (see applyDock), so rotation, folding and split screen
+        // need no pixel math. The spacers show the root's background.
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(theme.background)
+            weightSum = 100f
+            isBaselineAligned = false
             // Lets the flick guide extend over the candidate bar and the bottom padding.
             clipChildren = false
             clipToPadding = false
         }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+        }
+        val spaceLeft = View(this)
+        val spaceRight = View(this)
+        root.addView(spaceLeft, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0f))
+        root.addView(panel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 100f))
+        root.addView(spaceRight, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0f))
 
         val bar = CandidateBarView(this)
         bar.onCandidateSelected = { candidate ->
@@ -156,7 +175,7 @@ class MozkeyInputMethodService :
         val barHeight = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 44f, resources.displayMetrics
         ).toInt()
-        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight))
+        panel.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight))
 
         val keyboard = KeyboardView(this)
         keyboard.listener = this
@@ -170,7 +189,7 @@ class MozkeyInputMethodService :
         // Trim flicks that start on the candidate bar are recognized by the keyboard.
         bar.trimTarget = keyboard
         keyboard.overflowTop = barHeight.toFloat()
-        root.addView(
+        panel.addView(
             keyboard,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
@@ -198,8 +217,27 @@ class MozkeyInputMethodService :
 
         keyboardView = keyboard
         candidateBar = bar
+        dockViews = arrayOf(spaceLeft, panel, spaceRight)
+        applyDock()
         updateKeyboard()
         return root
+    }
+
+    /**
+     * Applies the side dock setting to the current input view: only the layout
+     * weights change, so the views are kept (no rebuild) and a change from the
+     * settings screen shows at once. The setting holds on every screen width.
+     */
+    private fun applyDock() {
+        val views = dockViews ?: return
+        val weights = prefs.keyboardDock.weights(prefs.keyboardDockWidthPercent)
+        views.forEachIndexed { index, view ->
+            val params = view.layoutParams as LinearLayout.LayoutParams
+            if (params.weight != weights[index]) {
+                params.weight = weights[index]
+                view.layoutParams = params
+            }
+        }
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -345,6 +383,7 @@ class MozkeyInputMethodService :
             Prefs.KEY_TURN_NUMBERS -> keyboardView?.turnNumbersEnabled = prefs.turnNumbers
             Prefs.KEY_SHOW_IME_SWITCH_KEY -> updateKeyboard()
             Prefs.KEY_KEYBOARD_HEIGHT -> keyboardView?.heightScale = prefs.keyboardHeightPercent / 100f
+            Prefs.KEY_KEYBOARD_DOCK, Prefs.KEY_KEYBOARD_DOCK_WIDTH -> applyDock()
             Prefs.KEY_ZENZ, Prefs.KEY_LIVE_CONVERSION -> {
                 if (prefs.zenz && prefs.liveConversion) maybeLoadZenz() else releaseZenz()
                 applyConfig()
