@@ -32,6 +32,7 @@ import org.mozkey.inputmethod.engine.MozcEngine
 import org.mozkey.inputmethod.engine.MozcMessages
 import org.mozkey.inputmethod.engine.PhraseHistory
 import org.mozkey.inputmethod.keyboard.CandidateBarView
+import org.mozkey.inputmethod.keyboard.CandidatePacking
 import org.mozkey.inputmethod.keyboard.FunctionKey
 import org.mozkey.inputmethod.keyboard.KeyAction
 import org.mozkey.inputmethod.keyboard.KeyboardLayouts
@@ -166,14 +167,16 @@ class MozkeyInputMethodService :
         root.addView(panel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 100f))
         root.addView(spaceRight, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0f))
 
-        val bar = CandidateBarView(this)
+        val bar = CandidateBarView(this, prefs.candidateRows)
         bar.onCandidateSelected = { candidate ->
             val entry = historyById[candidate.id]
             if (entry != null) commitHistoryPhrase(entry)
             else sendSessionCommand(MozcMessages.submitCandidate(candidate.id))
         }
+        // Fixed for the number of rows, however many candidates there are, so the
+        // window does not resize while typing.
         val barHeight = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP, 44f, resources.displayMetrics
+            TypedValue.COMPLEX_UNIT_DIP, CandidatePacking.barHeightDp(prefs.candidateRows), resources.displayMetrics
         ).toInt()
         panel.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight))
 
@@ -373,7 +376,9 @@ class MozkeyInputMethodService :
             }
             Prefs.KEY_HAPTIC -> keyboardView?.hapticEnabled = prefs.haptic
             // Colors are read when the views are created, so build them again.
-            Prefs.KEY_KEYBOARD_THEME, Prefs.KEY_KEY_BORDERS -> setInputView(onCreateInputView())
+            // The candidate rows change the bar's height and content, so likewise.
+            Prefs.KEY_KEYBOARD_THEME, Prefs.KEY_KEY_BORDERS, Prefs.KEY_CANDIDATE_ROWS ->
+                setInputView(onCreateInputView())
             Prefs.KEY_FLICK_PREVIEW -> keyboardView?.flickPreviewEnabled = prefs.flickPreview
             Prefs.KEY_FLICK_SENSITIVITY ->
                 keyboardView?.flickThresholdDp = prefs.flickThresholdDp.toFloat()

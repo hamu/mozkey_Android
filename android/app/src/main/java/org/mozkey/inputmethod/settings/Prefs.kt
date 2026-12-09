@@ -63,6 +63,19 @@ class Prefs(context: Context) {
             value.coerceIn(MIN_DOCK_WIDTH_PERCENT, MAX_DOCK_WIDTH_PERCENT),
         ).apply()
 
+    /**
+     * Rows of the candidate bar (1–3). More rows wrap the candidates and make the
+     * bar taller (1 row 44 dp, 2 rows 80 dp, 3 rows 120 dp).
+     */
+    var candidateRows: Int
+        get() = runCatching { raw.getInt(KEY_CANDIDATE_ROWS, DEFAULT_CANDIDATE_ROWS) }
+            .getOrDefault(DEFAULT_CANDIDATE_ROWS)
+            .coerceIn(MIN_CANDIDATE_ROWS, MAX_CANDIDATE_ROWS)
+        set(value) = raw.edit().putInt(
+            KEY_CANDIDATE_ROWS,
+            value.coerceIn(MIN_CANDIDATE_ROWS, MAX_CANDIDATE_ROWS),
+        ).apply()
+
     /** Shows the flick targets around a pressed flick key. */
     var flickPreview: Boolean
         get() = raw.getBoolean(KEY_FLICK_PREVIEW, true)
@@ -164,6 +177,10 @@ class Prefs(context: Context) {
         const val DEFAULT_DOCK_WIDTH_PERCENT = 75
         const val MIN_DOCK_WIDTH_PERCENT = 60
         const val MAX_DOCK_WIDTH_PERCENT = 90
+        const val KEY_CANDIDATE_ROWS = "candidate_rows"
+        const val DEFAULT_CANDIDATE_ROWS = 1
+        const val MIN_CANDIDATE_ROWS = 1
+        const val MAX_CANDIDATE_ROWS = 3
 
         /**
          * Selectable flick thresholds in dp, smallest (most sensitive) first. Steps grow with the

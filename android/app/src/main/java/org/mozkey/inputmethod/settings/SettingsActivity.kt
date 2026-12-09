@@ -125,6 +125,7 @@ class SettingsActivity : Activity() {
                 ) { prefs.keyBorders = it },
                 heightBlock(),
                 *dockBlocks(),
+                candidateRowsBlock(),
                 ui.toggleRow(
                     getString(R.string.settings_flick_preview), null, prefs.flickPreview,
                 ) { prefs.flickPreview = it },
@@ -318,6 +319,17 @@ class SettingsActivity : Activity() {
         }
         enableWidth(prefs.keyboardDock)
         return arrayOf(choice, widthBlock.row)
+    }
+
+    /** Rows of the candidate bar: 1 / 2 / 3. The open keyboard is rebuilt with the new bar. */
+    private fun candidateRowsBlock(): View {
+        val rows = (Prefs.MIN_CANDIDATE_ROWS..Prefs.MAX_CANDIDATE_ROWS).toList()
+        return ui.choiceRow(
+            getString(R.string.settings_candidate_rows),
+            getString(R.string.settings_candidate_rows_note),
+            rows.map { getString(R.string.settings_candidate_rows_value, it) },
+            rows.indexOf(prefs.candidateRows),
+        ) { index -> prefs.candidateRows = rows[index] }
     }
 
     private class SliderBlock(val row: View, val controls: List<View>)

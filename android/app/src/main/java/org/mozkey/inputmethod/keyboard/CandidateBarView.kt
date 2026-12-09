@@ -6,7 +6,9 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.text.TextUtils
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -19,8 +21,14 @@ import kotlin.math.abs
  * A trim flick may start here (design notes §12.2.4): a mostly downward drag is
  * taken away from the candidates before the strip starts scrolling and handed to
  * the [trimTarget] (the keyboard), which recognizes and draws the rest.
+ *
+ * With [rows] of 2 or 3 the candidates wrap over that many rows and continue on
+ * the next page to the right, still scrolled sideways (freely, no snapping); a
+ * fade at the right edge shows there is more. One row keeps the original strip.
+ * The bar's height comes from [CandidatePacking.barHeightDp] and does not
+ * shrink when there are few candidates, so empty rows still start trim flicks.
  */
-class CandidateBarView(context: Context) : LinearLayout(context) {
+class CandidateBarView(context: Context, private val rows: Int = 1) : LinearLayout(context) {
 
     class Candidate(val id: Int, val value: String, val description: String?)
 
@@ -48,8 +56,13 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
 
     private var theme = Theme.from(context)
     private val statusDot = View(context)
-    private val scroll = HorizontalScrollView(context)
-    private val strip = LinearLayout(context)
+    private val multiRow = rows > 1
+    private val rowHeight = dp(CandidatePacking.MULTI_ROW_HEIGHT_DP)
+    private val scroll: HorizontalScrollView = if (multiRow) PagedScrollView(context) else HorizontalScrollView(context)
+
+    /** Holds the chips: the original one-row strip, or the multi-row pages. */
+    private val strip: ViewGroup =
+        if (multiRow) CandidateFlowLayout(context, rows, rowHeight) else LinearLayout(context)
     private val chips = ArrayList<TextView>()
     private var candidates: List<Candidate> = emptyList()
     private var status = Status.NONE
@@ -70,12 +83,23 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         addView(statusDot, LayoutParams(dotSize, dotSize).apply {
             marginStart = dp(8f)
             marginEnd = dp(4f)
+            if (multiRow) {
+                // Level with the first row (the top candidate), not the middle of the bar.
+                gravity = Gravity.TOP
+                topMargin = (rowHeight - dotSize) / 2
+            }
         })
 
         scroll.isHorizontalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
-        strip.orientation = HORIZONTAL
-        strip.gravity = Gravity.CENTER_VERTICAL
+        if (multiRow) {
+            // Fades the right edge while more candidates follow (see PagedScrollView).
+            scroll.isHorizontalFadingEdgeEnabled = true
+            scroll.setFadingEdgeLength(dp(FADE_LENGTH_DP))
+        } else {
+            (strip as LinearLayout).orientation = HORIZONTAL
+            strip.gravity = Gravity.CENTER_VERTICAL
+        }
         scroll.addView(strip, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         addView(scroll, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
 
@@ -149,7 +173,12 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         }
         if (focusedIndex in limited.indices) {
             val focused = chips[focusedIndex]
-            scroll.post { scroll.smoothScrollTo((focused.left - dp(24f)).coerceAtLeast(0), 0) }
+            val flow = strip as? CandidateFlowLayout
+            scroll.post {
+                // Multi-row: show the whole page the focused candidate is on.
+                val x = flow?.pageStartOf(focused) ?: (focused.left - dp(24f)).coerceAtLeast(0)
+                scroll.smoothScrollTo(x, 0)
+            }
         } else {
             scroll.scrollTo(0, 0)
         }
@@ -215,6 +244,8 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         gravity = Gravity.CENTER
         maxLines = 1
+        // A multi-row chip wider than the bar is clipped to it; end it with "…".
+        if (multiRow) ellipsize = TextUtils.TruncateAt.END
         minWidth = dp(44f)
         setPadding(dp(14f), 0, dp(14f), 0)
         isClickable = true
@@ -223,8 +254,25 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         }
     }
 
+    /**
+     * Scroll view of a multi-row bar. Hands its viewport width to the
+     * [CandidateFlowLayout] as the page width before measuring it, and fades
+     * only the right edge (the left one would hide the top candidate's start).
+     */
+    private class PagedScrollView(context: Context) : HorizontalScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            (getChildAt(0) as? CandidateFlowLayout)?.pageWidth =
+                (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+
+        override fun getLeftFadingEdgeStrength(): Float = 0f
+    }
+
     companion object {
         /** Enough for several screens of scrolling without creating hundreds of views. */
         private const val MAX_CANDIDATES = 60
+
+        private const val FADE_LENGTH_DP = 32f
     }
 }
