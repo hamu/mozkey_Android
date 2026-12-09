@@ -77,8 +77,12 @@
     <string name="settings_dock_width">寄せたときの幅: %1$d%%</string>
     <string name="settings_dock_width_reset">標準に戻す</string>
     <string name="settings_candidate_rows">変換候補の行数</string>
-    <string name="settings_candidate_rows_note">行数を増やすと変換候補の欄が高くなります（1行: 44dp / 2行: 80dp / 3行: 120dp）。入りきらない候補は右へスクロールして見られます。</string>
+    <string name="settings_candidate_rows_note">行数を増やすと変換候補の欄が高くなります（1行: 44dp / 2〜3行: 行数 × 行の高さ）。入りきらない候補は右へスクロールして見られます。</string>
     <string name="settings_candidate_rows_value">%1$d行</string>
+    <string name="settings_candidate_row_height">変換候補の行の高さ（2〜3行のとき）: %1$d dp</string>
+    <string name="settings_candidate_row_height_reset">標準に戻す</string>
+    <string name="settings_candidate_font_size">変換候補の文字の大きさ: %1$d sp</string>
+    <string name="settings_candidate_font_size_reset">標準に戻す</string>
 
     <string name="settings_flick_preview">フリック中に上下左右の文字を表示する</string>
     <string name="settings_flick_sensitivity">フリック感度: %1$d / %2$d（%3$d dp）</string>

@@ -65,7 +65,7 @@ class Prefs(context: Context) {
 
     /**
      * Rows of the candidate bar (1–3). More rows wrap the candidates and make the
-     * bar taller (1 row 44 dp, 2 rows 80 dp, 3 rows 120 dp).
+     * bar taller (1 row 44 dp; 2–3 rows [candidateRowHeightDp] each).
      */
     var candidateRows: Int
         get() = runCatching { raw.getInt(KEY_CANDIDATE_ROWS, DEFAULT_CANDIDATE_ROWS) }
@@ -74,6 +74,29 @@ class Prefs(context: Context) {
         set(value) = raw.edit().putInt(
             KEY_CANDIDATE_ROWS,
             value.coerceIn(MIN_CANDIDATE_ROWS, MAX_CANDIDATE_ROWS),
+        ).apply()
+
+    /** Text size of the candidates in sp (12–24), for every number of rows. */
+    var candidateFontSizeSp: Int
+        get() = runCatching { raw.getInt(KEY_CANDIDATE_FONT_SIZE, DEFAULT_CANDIDATE_FONT_SIZE_SP) }
+            .getOrDefault(DEFAULT_CANDIDATE_FONT_SIZE_SP)
+            .coerceIn(MIN_CANDIDATE_FONT_SIZE_SP, MAX_CANDIDATE_FONT_SIZE_SP)
+        set(value) = raw.edit().putInt(
+            KEY_CANDIDATE_FONT_SIZE,
+            value.coerceIn(MIN_CANDIDATE_FONT_SIZE_SP, MAX_CANDIDATE_FONT_SIZE_SP),
+        ).apply()
+
+    /**
+     * Height of each row in dp (32–56) when the candidate bar has 2 or 3 rows;
+     * the bar is rows × this. One row ignores it and stays 44 dp.
+     */
+    var candidateRowHeightDp: Int
+        get() = runCatching { raw.getInt(KEY_CANDIDATE_ROW_HEIGHT, DEFAULT_CANDIDATE_ROW_HEIGHT_DP) }
+            .getOrDefault(DEFAULT_CANDIDATE_ROW_HEIGHT_DP)
+            .coerceIn(MIN_CANDIDATE_ROW_HEIGHT_DP, MAX_CANDIDATE_ROW_HEIGHT_DP)
+        set(value) = raw.edit().putInt(
+            KEY_CANDIDATE_ROW_HEIGHT,
+            value.coerceIn(MIN_CANDIDATE_ROW_HEIGHT_DP, MAX_CANDIDATE_ROW_HEIGHT_DP),
         ).apply()
 
     /** Shows the flick targets around a pressed flick key. */
@@ -181,6 +204,14 @@ class Prefs(context: Context) {
         const val DEFAULT_CANDIDATE_ROWS = 1
         const val MIN_CANDIDATE_ROWS = 1
         const val MAX_CANDIDATE_ROWS = 3
+        const val KEY_CANDIDATE_FONT_SIZE = "candidate_font_size_sp"
+        const val DEFAULT_CANDIDATE_FONT_SIZE_SP = 18
+        const val MIN_CANDIDATE_FONT_SIZE_SP = 12
+        const val MAX_CANDIDATE_FONT_SIZE_SP = 24
+        const val KEY_CANDIDATE_ROW_HEIGHT = "candidate_row_height_dp"
+        const val DEFAULT_CANDIDATE_ROW_HEIGHT_DP = 40
+        const val MIN_CANDIDATE_ROW_HEIGHT_DP = 32
+        const val MAX_CANDIDATE_ROW_HEIGHT_DP = 56
 
         /**
          * Selectable flick thresholds in dp, smallest (most sensitive) first. Steps grow with the

@@ -42,13 +42,16 @@ object CandidatePacking {
         return Result(slots, page + 1)
     }
 
-    /** Height of the whole candidate bar in dp for [rows] rows (1 row keeps the original 44 dp). */
-    fun barHeightDp(rows: Int): Float =
-        if (rows <= 1) SINGLE_ROW_HEIGHT_DP else rows * MULTI_ROW_HEIGHT_DP
+    /**
+     * Height of the whole candidate bar in dp for [rows] rows of [rowHeightDp] each.
+     * One row keeps the original 44 dp and ignores [rowHeightDp].
+     */
+    fun barHeightDp(rows: Int, rowHeightDp: Float = MULTI_ROW_HEIGHT_DP): Float =
+        if (rows <= 1) SINGLE_ROW_HEIGHT_DP else rows * rowHeightDp
 
     /** The one-row bar, unchanged from before multi-row support. */
     const val SINGLE_ROW_HEIGHT_DP = 44f
 
-    /** Height of each row when the bar has two or more rows. */
+    /** Default height of each row when the bar has two or more rows (the setting can change it). */
     const val MULTI_ROW_HEIGHT_DP = 40f
 }

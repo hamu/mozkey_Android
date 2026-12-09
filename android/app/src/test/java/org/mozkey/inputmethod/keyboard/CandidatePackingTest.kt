@@ -74,4 +74,11 @@ class CandidatePackingTest {
         assertEquals(80f, CandidatePacking.barHeightDp(2), 0f)
         assertEquals(120f, CandidatePacking.barHeightDp(3), 0f)
     }
+
+    @Test
+    fun barHeightsFollowTheRowHeightOnlyWithSeveralRows() {
+        assertEquals(44f, CandidatePacking.barHeightDp(1, 56f), 0f)
+        assertEquals(64f, CandidatePacking.barHeightDp(2, 32f), 0f)
+        assertEquals(168f, CandidatePacking.barHeightDp(3, 56f), 0f)
+    }
 }

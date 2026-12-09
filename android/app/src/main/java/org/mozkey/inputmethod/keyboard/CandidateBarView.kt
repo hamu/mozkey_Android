@@ -27,8 +27,16 @@ import kotlin.math.abs
  * fade at the right edge shows there is more. One row keeps the original strip.
  * The bar's height comes from [CandidatePacking.barHeightDp] and does not
  * shrink when there are few candidates, so empty rows still start trim flicks.
+ *
+ * [rowHeightDp] is the height of each row of a multi-row bar (unused with one
+ * row); [fontSizeSp] is the candidates' text size for any number of rows.
  */
-class CandidateBarView(context: Context, private val rows: Int = 1) : LinearLayout(context) {
+class CandidateBarView(
+    context: Context,
+    private val rows: Int = 1,
+    private val fontSizeSp: Float = DEFAULT_FONT_SIZE_SP,
+    rowHeightDp: Float = CandidatePacking.MULTI_ROW_HEIGHT_DP,
+) : LinearLayout(context) {
 
     class Candidate(val id: Int, val value: String, val description: String?)
 
@@ -57,7 +65,7 @@ class CandidateBarView(context: Context, private val rows: Int = 1) : LinearLayo
     private var theme = Theme.from(context)
     private val statusDot = View(context)
     private val multiRow = rows > 1
-    private val rowHeight = dp(CandidatePacking.MULTI_ROW_HEIGHT_DP)
+    private val rowHeight = dp(rowHeightDp)
     private val scroll: HorizontalScrollView = if (multiRow) PagedScrollView(context) else HorizontalScrollView(context)
 
     /** Holds the chips: the original one-row strip, or the multi-row pages. */
@@ -241,7 +249,7 @@ class CandidateBarView(context: Context, private val rows: Int = 1) : LinearLayo
     }
 
     private fun createChip(): TextView = TextView(context).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp)
         gravity = Gravity.CENTER
         maxLines = 1
         // A multi-row chip wider than the bar is clipped to it; end it with "…".
@@ -274,5 +282,8 @@ class CandidateBarView(context: Context, private val rows: Int = 1) : LinearLayo
         private const val MAX_CANDIDATES = 60
 
         private const val FADE_LENGTH_DP = 32f
+
+        /** Text size of the candidates before it became a setting. */
+        const val DEFAULT_FONT_SIZE_SP = 18f
     }
 }

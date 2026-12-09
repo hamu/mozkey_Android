@@ -125,7 +125,7 @@ class SettingsActivity : Activity() {
                 ) { prefs.keyBorders = it },
                 heightBlock(),
                 *dockBlocks(),
-                candidateRowsBlock(),
+                *candidateBlocks(),
                 ui.toggleRow(
                     getString(R.string.settings_flick_preview), null, prefs.flickPreview,
                 ) { prefs.flickPreview = it },
@@ -321,15 +321,111 @@ class SettingsActivity : Activity() {
         return arrayOf(choice, widthBlock.row)
     }
 
-    /** Rows of the candidate bar: 1 / 2 / 3. The open keyboard is rebuilt with the new bar. */
-    private fun candidateRowsBlock(): View {
+    /**
+     * Candidate bar: the rows choice (1 / 2 / 3), the row height slider (32–56 dp
+     * in steps of 2, greyed out with one row, which stays 44 dp) and the text size
+     * slider (12–24 sp, for any number of rows). Each change rebuilds the open
+     * keyboard, so the sliders apply when released rather than while dragging.
+     */
+    private fun candidateBlocks(): Array<View> {
         val rows = (Prefs.MIN_CANDIDATE_ROWS..Prefs.MAX_CANDIDATE_ROWS).toList()
-        return ui.choiceRow(
+        val rowHeightBlock = candidateSliderBlock(
+            minValue = Prefs.MIN_CANDIDATE_ROW_HEIGHT_DP,
+            maxValue = Prefs.MAX_CANDIDATE_ROW_HEIGHT_DP,
+            step = CANDIDATE_ROW_HEIGHT_STEP,
+            defaultValue = Prefs.DEFAULT_CANDIDATE_ROW_HEIGHT_DP,
+            initial = prefs.candidateRowHeightDp,
+            labelFormat = R.string.settings_candidate_row_height,
+            resetText = R.string.settings_candidate_row_height_reset,
+        ) { prefs.candidateRowHeightDp = it }
+        fun enableRowHeight(rowCount: Int) {
+            val enabled = rowCount > 1
+            ui.setRowEnabled(rowHeightBlock.row, enabled)
+            rowHeightBlock.controls.forEach { it.isEnabled = enabled }
+        }
+        val choice = ui.choiceRow(
             getString(R.string.settings_candidate_rows),
             getString(R.string.settings_candidate_rows_note),
             rows.map { getString(R.string.settings_candidate_rows_value, it) },
             rows.indexOf(prefs.candidateRows),
-        ) { index -> prefs.candidateRows = rows[index] }
+        ) { index ->
+            prefs.candidateRows = rows[index]
+            enableRowHeight(rows[index])
+        }
+        enableRowHeight(prefs.candidateRows)
+        val fontSizeBlock = candidateSliderBlock(
+            minValue = Prefs.MIN_CANDIDATE_FONT_SIZE_SP,
+            maxValue = Prefs.MAX_CANDIDATE_FONT_SIZE_SP,
+            step = CANDIDATE_FONT_SIZE_STEP,
+            defaultValue = Prefs.DEFAULT_CANDIDATE_FONT_SIZE_SP,
+            initial = prefs.candidateFontSizeSp,
+            labelFormat = R.string.settings_candidate_font_size,
+            resetText = R.string.settings_candidate_font_size_reset,
+        ) { prefs.candidateFontSizeSp = it }
+        return arrayOf(choice, rowHeightBlock.row, fontSizeBlock.row)
+    }
+
+    /**
+     * Slider in the style of [heightBlock] for a candidate bar setting from [minValue]
+     * to [maxValue] in steps of [step]. The label follows the thumb; [save] runs when the
+     * thumb is released (or on a key press / the reset button), and only when the
+     * value changed, since saving rebuilds the open keyboard.
+     */
+    private fun candidateSliderBlock(
+        minValue: Int,
+        maxValue: Int,
+        step: Int,
+        defaultValue: Int,
+        initial: Int,
+        labelFormat: Int,
+        resetText: Int,
+        save: (Int) -> Unit,
+    ): SliderBlock {
+        val label = ui.label("")
+        fun show(value: Int) {
+            label.text = getString(labelFormat, value)
+        }
+        var saved = initial
+        fun commit(value: Int) {
+            if (value != saved) {
+                saved = value
+                save(value)
+            }
+        }
+        var tracking = false
+        val slider = SeekBar(this).apply {
+            max = (maxValue - minValue) / step
+            progress = (initial - minValue) / step
+            minimumHeight = ui.dp(48f)
+            ui.tint(this)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                    val value = minValue + progress * step
+                    show(value)
+                    // Arrow keys change it without a drag: save right away.
+                    if (fromUser && !tracking) commit(value)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) {
+                    tracking = true
+                }
+
+                override fun onStopTrackingTouch(seekBar: SeekBar) {
+                    tracking = false
+                    commit(minValue + seekBar.progress * step)
+                }
+            })
+        }
+        show(initial)
+        val reset = ui.secondaryButton(getString(resetText)) {
+            slider.progress = (defaultValue - minValue) / step
+            commit(defaultValue)
+        }
+        val resetRow = LinearLayout(this).apply {
+            gravity = Gravity.END
+            addView(reset)
+        }
+        return SliderBlock(ui.block(label, slider, resetRow), listOf(slider, reset))
     }
 
     private class SliderBlock(val row: View, val controls: List<View>)
@@ -454,6 +550,8 @@ class SettingsActivity : Activity() {
     private companion object {
         const val HEIGHT_STEP = 5
         const val DOCK_WIDTH_STEP = 5
+        const val CANDIDATE_ROW_HEIGHT_STEP = 2
+        const val CANDIDATE_FONT_SIZE_STEP = 1
         const val THEME_COLUMNS = 4
     }
 }

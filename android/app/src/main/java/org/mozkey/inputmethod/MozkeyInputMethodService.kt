@@ -167,7 +167,11 @@ class MozkeyInputMethodService :
         root.addView(panel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 100f))
         root.addView(spaceRight, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0f))
 
-        val bar = CandidateBarView(this, prefs.candidateRows)
+        val candidateRows = prefs.candidateRows
+        val candidateRowHeightDp = prefs.candidateRowHeightDp.toFloat()
+        val bar = CandidateBarView(
+            this, candidateRows, prefs.candidateFontSizeSp.toFloat(), candidateRowHeightDp,
+        )
         bar.onCandidateSelected = { candidate ->
             val entry = historyById[candidate.id]
             if (entry != null) commitHistoryPhrase(entry)
@@ -176,7 +180,9 @@ class MozkeyInputMethodService :
         // Fixed for the number of rows, however many candidates there are, so the
         // window does not resize while typing.
         val barHeight = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP, CandidatePacking.barHeightDp(prefs.candidateRows), resources.displayMetrics
+            TypedValue.COMPLEX_UNIT_DIP,
+            CandidatePacking.barHeightDp(candidateRows, candidateRowHeightDp),
+            resources.displayMetrics,
         ).toInt()
         panel.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight))
 
@@ -376,8 +382,10 @@ class MozkeyInputMethodService :
             }
             Prefs.KEY_HAPTIC -> keyboardView?.hapticEnabled = prefs.haptic
             // Colors are read when the views are created, so build them again.
-            // The candidate rows change the bar's height and content, so likewise.
-            Prefs.KEY_KEYBOARD_THEME, Prefs.KEY_KEY_BORDERS, Prefs.KEY_CANDIDATE_ROWS ->
+            // The candidate rows, row height and text size change the bar's height
+            // and content, so likewise.
+            Prefs.KEY_KEYBOARD_THEME, Prefs.KEY_KEY_BORDERS, Prefs.KEY_CANDIDATE_ROWS,
+            Prefs.KEY_CANDIDATE_ROW_HEIGHT, Prefs.KEY_CANDIDATE_FONT_SIZE ->
                 setInputView(onCreateInputView())
             Prefs.KEY_FLICK_PREVIEW -> keyboardView?.flickPreviewEnabled = prefs.flickPreview
             Prefs.KEY_FLICK_SENSITIVITY ->
