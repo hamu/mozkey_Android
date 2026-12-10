@@ -18,6 +18,22 @@ class Prefs(context: Context) {
         get() = if (raw.getString(KEY_KANA_LAYOUT, "flick") == "qwerty") KanaLayout.QWERTY else KanaLayout.FLICK
         set(value) = raw.edit().putString(KEY_KANA_LAYOUT, if (value == KanaLayout.QWERTY) "qwerty" else "flick").apply()
 
+    /**
+     * The alphabet keyboard, QWERTY or 12-key flick. Stored as "qwerty" / "flick";
+     * anything else (or a value of another type) reads as QWERTY.
+     */
+    var alphabetLayout: AlphabetLayout
+        get() = AlphabetLayout.fromStored(runCatching { raw.getString(KEY_ALPHABET_LAYOUT, null) }.getOrNull())
+        set(value) = raw.edit().putString(KEY_ALPHABET_LAYOUT, value.stored).apply()
+
+    /**
+     * On the alphabet keyboards, offers the word being typed in other forms
+     * (Capitalized, UPPER, lower, full-width) in the candidate bar.
+     */
+    var latinVariants: Boolean
+        get() = raw.getBoolean(KEY_LATIN_VARIANTS, true)
+        set(value) = raw.edit().putBoolean(KEY_LATIN_VARIANTS, value).apply()
+
     var liveConversion: Boolean
         get() = raw.getBoolean(KEY_LIVE_CONVERSION, true)
         set(value) = raw.edit().putBoolean(KEY_LIVE_CONVERSION, value).apply()
@@ -173,6 +189,8 @@ class Prefs(context: Context) {
     companion object {
         private const val FILE = "mozkey"
         const val KEY_KANA_LAYOUT = "kana_layout"
+        const val KEY_ALPHABET_LAYOUT = "alphabet_layout"
+        const val KEY_LATIN_VARIANTS = "latin_variants"
         const val KEY_LIVE_CONVERSION = "live_conversion"
         const val KEY_ZENZ = "zenz"
         const val KEY_ZENZ_TIMEOUT = "zenz_timeout_msec"

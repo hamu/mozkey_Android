@@ -80,6 +80,16 @@ class SettingsActivity : Activity() {
                 ) { checked ->
                     prefs.kanaLayout = if (checked) Prefs.KanaLayout.QWERTY else Prefs.KanaLayout.FLICK
                 },
+                ui.toggleRow(
+                    getString(R.string.settings_alphabet_flick), getString(R.string.settings_alphabet_flick_note),
+                    prefs.alphabetLayout == AlphabetLayout.FLICK,
+                ) { checked ->
+                    prefs.alphabetLayout = if (checked) AlphabetLayout.FLICK else AlphabetLayout.QWERTY
+                },
+                ui.toggleRow(
+                    getString(R.string.settings_latin_variants), getString(R.string.settings_latin_variants_note),
+                    prefs.latinVariants,
+                ) { prefs.latinVariants = it },
                 flickSensitivityBlock(),
                 ui.toggleRow(
                     getString(R.string.settings_turn_flick), getString(R.string.settings_turn_flick_note),

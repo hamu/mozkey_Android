@@ -161,7 +161,12 @@ class Key(
 
 class KeyboardLayout(val rows: List<List<Key>>, val rowHeightDp: Float)
 
-enum class KeyboardMode { KANA_FLICK, KANA_QWERTY, ALPHABET, SYMBOL_1, SYMBOL_2 }
+enum class KeyboardMode {
+    KANA_FLICK, KANA_QWERTY, ALPHABET, ALPHABET_FLICK, SYMBOL_1, SYMBOL_2;
+
+    /** The two alphabet keyboards (QWERTY and 12-key flick): direct input, shift applies. */
+    val isAlphabet: Boolean get() = this == ALPHABET || this == ALPHABET_FLICK
+}
 
 object KeyboardLayouts {
 
@@ -169,9 +174,18 @@ object KeyboardLayouts {
         KeyboardMode.KANA_FLICK -> kanaFlick(showSwitchKey)
         KeyboardMode.KANA_QWERTY -> kanaQwerty(showSwitchKey)
         KeyboardMode.ALPHABET -> alphabet
+        KeyboardMode.ALPHABET_FLICK -> if (showSwitchKey) alphabetFlickWithSwitch else alphabetFlickNoSwitch
         KeyboardMode.SYMBOL_1 -> symbols1(showSwitchKey)
         KeyboardMode.SYMBOL_2 -> symbols2(showSwitchKey)
     }
+
+    /**
+     * The label a key or flick target shows: text keys are drawn in upper case while
+     * shift is on, exactly as [KeyAction.Text] is committed then. Function keys and
+     * the Mozc keys keep their labels; symbols and digits do not change.
+     */
+    fun casedLabel(label: String, action: KeyAction, shifted: Boolean): String =
+        if (shifted && action is KeyAction.Text) label.uppercase() else label
 
     private fun fn(label: String, key: FunctionKey, weight: Float = 1f, repeatable: Boolean = false) =
         Key(label, KeyAction.Function(key), weight = weight, functional = true, repeatable = repeatable)
@@ -209,6 +223,20 @@ object KeyboardLayouts {
         )
     }
 
+    /**
+     * A 12-key direct-input key (the alphabet flick keyboard). [chars] are the five
+     * characters center, left, up, right, down; a space means "no flick". Each one is
+     * committed as is ([KeyAction.Text]), never through Mozc. No turn tree: this alone
+     * keeps the turn flick and the trim flick off on such keys (design §7).
+     */
+    private fun textFlick(chars: String): Key {
+        require(chars.length == 5)
+        val flicks = (1..4).map { i ->
+            if (chars[i] == ' ') null else Flick(chars[i].toString(), KeyAction.Text(chars[i].toString()))
+        }
+        return Key(chars[0].toString(), KeyAction.Text(chars[0].toString()), flicks)
+    }
+
     /** A 12-key kana key, with its key codes looked up in [FlickCodes.KANA_KEYS]. */
     private fun kana(labels: String): Key = flick(labels, FlickCodes.KANA_KEYS.getValue(labels))
 
@@ -217,6 +245,7 @@ object KeyboardLayouts {
     const val LABEL_SPACE = "空白"
     const val LABEL_SWITCH_IME = "🌐"
     const val LABEL_SHIFT = "⇧"
+    const val LABEL_SHIFT_LOCKED = "⇪"
 
     // ---- かな (12 キー・フリック) ---------------------------------------------
     private fun kanaFlick(showSwitchKey: Boolean) = KeyboardLayout(
@@ -294,6 +323,54 @@ object KeyboardLayouts {
             ),
         ),
     )
+
+    // ---- 英字 (12 キー・フリック、直接入力) ----------------------------------------
+    // Same shape as the kana flick keyboard (5 × 4, 54 dp), so switching between them
+    // keeps the keyboard height. Letters follow the phone keypad (か = abc … ら = wxyz),
+    // the down flick is the digit of the position (あ = 1 … ら = 9, わ = 0).
+
+    /** The five characters (center, left, up, right, down) of each alphabet flick key, by row. */
+    val ALPHABET_FLICK_KEYS: List<List<String>> = listOf(
+        listOf("@-_/1", "abc 2", "def 3"),
+        listOf("ghi 4", "jkl 5", "mno 6"),
+        listOf("pqrs7", "tuv 8", "wxyz9"),
+        listOf("'\"()0", ".,?!:"),
+    )
+
+    private fun alphabetFlick(showSwitchKey: Boolean): KeyboardLayout {
+        val k = ALPHABET_FLICK_KEYS.map { row -> row.map(::textFlick) }
+        return KeyboardLayout(
+            rowHeightDp = 54f,
+            rows = listOf(
+                listOf(
+                    switchKeySlot(showSwitchKey),
+                    k[0][0], k[0][1], k[0][2],
+                    fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, repeatable = true),
+                ),
+                listOf(
+                    fn("←", FunctionKey.LEFT, repeatable = true),
+                    k[1][0], k[1][1], k[1][2],
+                    fn("→", FunctionKey.RIGHT, repeatable = true),
+                ),
+                listOf(
+                    fn("記号", FunctionKey.MODE_SYMBOL),
+                    k[2][0], k[2][1], k[2][2],
+                    fn("space", FunctionKey.SPACE),
+                ),
+                listOf(
+                    fn("あ", FunctionKey.MODE_KANA),
+                    fn(LABEL_SHIFT, FunctionKey.SHIFT),
+                    k[3][0], k[3][1],
+                    fn(LABEL_ENTER, FunctionKey.ENTER),
+                ),
+            ),
+        )
+    }
+
+    // Built once: the view skips setLayout() for the same instance, so a shift change
+    // (which calls setLayout again) does not cancel a touch in progress.
+    private val alphabetFlickWithSwitch = alphabetFlick(showSwitchKey = true)
+    private val alphabetFlickNoSwitch = alphabetFlick(showSwitchKey = false)
 
     // ---- 数字・記号 (直接入力) --------------------------------------------------
     private fun symbolBottomRow(showSwitchKey: Boolean) = listOf(

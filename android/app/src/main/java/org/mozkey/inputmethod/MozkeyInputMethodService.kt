@@ -270,7 +270,7 @@ class MozkeyInputMethodService :
             fieldIsPassword ||
                 variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
                 variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
-                variation == InputType.TYPE_TEXT_VARIATION_URI -> KeyboardMode.ALPHABET
+                variation == InputType.TYPE_TEXT_VARIATION_URI -> alphabetMode()
             else -> kanaMode()
         }
         shift = ShiftState.OFF
@@ -342,6 +342,9 @@ class MozkeyInputMethodService :
     private fun kanaMode(): KeyboardMode =
         if (prefs.kanaLayout == Prefs.KanaLayout.QWERTY) KeyboardMode.KANA_QWERTY else KeyboardMode.KANA_FLICK
 
+    /** The alphabet keyboard chosen in the settings (QWERTY or 12-key flick). */
+    private fun alphabetMode(): KeyboardMode = prefs.alphabetLayout.mode
+
     private fun applyConfig() {
         val liveConversion = prefs.liveConversion
         val zenzActive = liveConversion && prefs.zenz && zenz.isLoaded
@@ -378,6 +381,11 @@ class MozkeyInputMethodService :
                 abandonComposition(finishInEditor = true)
                 if (engine.isReady) engine.setRequest(MozcMessages.mobileRequest(prefs.kanaLayout))
                 if (isKanaMode) mode = kanaMode()
+                updateKeyboard()
+            }
+            Prefs.KEY_ALPHABET_LAYOUT -> if (mode.isAlphabet) {
+                mode = alphabetMode()
+                shift = ShiftState.OFF
                 updateKeyboard()
             }
             Prefs.KEY_HAPTIC -> keyboardView?.hapticEnabled = prefs.haptic
@@ -453,7 +461,7 @@ class MozkeyInputMethodService :
                 if (composing) sendMozcKey(MozcMessages.specialKey(MozcKeyEvent.SpecialKey.VIRTUAL_RIGHT))
                 else sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
             FunctionKey.MODE_KANA -> switchMode(kanaMode())
-            FunctionKey.MODE_ALPHABET -> switchMode(KeyboardMode.ALPHABET)
+            FunctionKey.MODE_ALPHABET -> switchMode(alphabetMode())
             FunctionKey.MODE_SYMBOL -> switchMode(KeyboardMode.SYMBOL_1)
             FunctionKey.SYMBOL_PAGE ->
                 switchMode(if (mode == KeyboardMode.SYMBOL_1) KeyboardMode.SYMBOL_2 else KeyboardMode.SYMBOL_1)
@@ -489,7 +497,7 @@ class MozkeyInputMethodService :
     private fun commitDirect(text: String) {
         val connection = currentInputConnection ?: return
         if (hasComposition || inFlight > 0) abandonComposition(finishInEditor = true)
-        val shifted = shift != ShiftState.OFF && mode == KeyboardMode.ALPHABET
+        val shifted = shift != ShiftState.OFF && mode.isAlphabet
         connection.commitText(if (shifted) text.uppercase() else text, 1)
         if (shift == ShiftState.ONCE) {
             shift = ShiftState.OFF
@@ -809,7 +817,7 @@ class MozkeyInputMethodService :
     private fun updateKeyboard() {
         val keyboard = keyboardView ?: return
         keyboard.setLayout(KeyboardLayouts.forMode(mode, prefs.showImeSwitchKey))
-        keyboard.setShifted(shift != ShiftState.OFF)
+        keyboard.setShifted(shift != ShiftState.OFF, locked = shift == ShiftState.LOCKED)
         updateDynamicLabels()
     }
 

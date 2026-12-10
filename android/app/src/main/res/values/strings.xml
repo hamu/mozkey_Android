@@ -19,6 +19,10 @@
     <string name="settings_input">入力</string>
     <string name="settings_qwerty">QWERTY(ローマ字)でかな入力</string>
     <string name="settings_qwerty_note">オフのときは 12 キーのフリック入力です</string>
+    <string name="settings_alphabet_flick">英字を 12 キー(フリック)で入力</string>
+    <string name="settings_alphabet_flick_note">オフのときは QWERTY です。URL・メール・パスワード欄でもこの設定に従います</string>
+    <string name="settings_latin_variants">英字入力で大文字・全角の候補を出す</string>
+    <string name="settings_latin_variants_note">入力中の単語の先頭大文字・全部大文字・全部小文字・全角を候補バーに出し、タップで置き換えます(パスワード欄では出しません)</string>
     <string name="settings_live_conversion">ライブ変換</string>
     <string name="settings_live_conversion_note">打った文字を自動で漢字に変換します</string>
     <string name="settings_zenz">Zenz による文脈補正</string>

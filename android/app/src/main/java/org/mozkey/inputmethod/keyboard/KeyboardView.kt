@@ -92,6 +92,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     private val placed = ArrayList<PlacedKey>()
 
     private var shifted = false
+    private var shiftLocked = false
     private var enterLabel: String = KeyboardLayouts.LABEL_ENTER
     private var spaceLabel: String? = null
 
@@ -169,12 +170,18 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         invalidate()
     }
 
-    fun setShifted(value: Boolean) {
-        if (shifted != value) {
+    /** Shift on (text keys drawn in upper case); [locked] shows the shift key as "⇪". */
+    fun setShifted(value: Boolean, locked: Boolean = false) {
+        val lock = value && locked
+        if (shifted != value || shiftLocked != lock) {
             shifted = value
+            shiftLocked = lock
             invalidate()
         }
     }
+
+    /** A flick target's label, in upper case while shift is on (alphabet flick keys). */
+    private fun flickLabel(flick: Flick): String = KeyboardLayouts.casedLabel(flick.label, flick.action, shifted)
 
     fun setEnterLabel(label: String) {
         if (enterLabel != label) {
@@ -264,11 +271,11 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             when (action.key) {
                 FunctionKey.ENTER -> return enterLabel
                 FunctionKey.SPACE -> spaceLabel?.let { return it }
+                FunctionKey.SHIFT -> if (shiftLocked) return KeyboardLayouts.LABEL_SHIFT_LOCKED
                 else -> {}
             }
         }
-        if (shifted && action is KeyAction.Text) return key.label.uppercase()
-        return key.label
+        return KeyboardLayouts.casedLabel(key.label, action, shifted)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -313,7 +320,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 // Without the guide the key shows what a release would enter ("ぎ").
                 if (!guide && !turn.atRoot) label = turn.node.label
             } else if (pressed && !guide && touch.direction >= 0) {
-                key.flicks.getOrNull(touch.direction)?.let { label = it.label }
+                key.flicks.getOrNull(touch.direction)?.let { label = flickLabel(it) }
             }
             if (trimHere) label = TurnTables.TRIM_OUTPUT
 
@@ -390,7 +397,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             labelPaint.color = if (selected) theme.onAccent else theme.text
             labelPaint.textSize = minOf(rect.height() * 0.42f, previewRect.height() * 0.62f)
             val baseline = previewRect.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
-            canvas.drawText(flick.label, previewRect.centerX(), baseline, labelPaint)
+            canvas.drawText(flickLabel(flick), previewRect.centerX(), baseline, labelPaint)
         }
     }
 
@@ -612,13 +619,13 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         hintPaint.textSize = rect.height() * 0.17f
         val inset = hintPaint.textSize * 0.75f
         val middle = rect.centerY() - (hintPaint.descent() + hintPaint.ascent()) / 2f
-        key.flicks.getOrNull(Key.LEFT)?.let { canvas.drawText(it.label, rect.left + inset, middle, hintPaint) }
-        key.flicks.getOrNull(Key.RIGHT)?.let { canvas.drawText(it.label, rect.right - inset, middle, hintPaint) }
+        key.flicks.getOrNull(Key.LEFT)?.let { canvas.drawText(flickLabel(it), rect.left + inset, middle, hintPaint) }
+        key.flicks.getOrNull(Key.RIGHT)?.let { canvas.drawText(flickLabel(it), rect.right - inset, middle, hintPaint) }
         key.flicks.getOrNull(Key.UP)?.let {
-            canvas.drawText(it.label, rect.centerX(), rect.top + inset - hintPaint.ascent() * 0.35f, hintPaint)
+            canvas.drawText(flickLabel(it), rect.centerX(), rect.top + inset - hintPaint.ascent() * 0.35f, hintPaint)
         }
         key.flicks.getOrNull(Key.DOWN)?.let {
-            canvas.drawText(it.label, rect.centerX(), rect.bottom - inset * 0.45f, hintPaint)
+            canvas.drawText(flickLabel(it), rect.centerX(), rect.bottom - inset * 0.45f, hintPaint)
         }
     }
 
