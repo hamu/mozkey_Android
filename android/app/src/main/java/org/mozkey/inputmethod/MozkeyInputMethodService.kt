@@ -33,11 +33,14 @@ import org.mozkey.inputmethod.engine.MozcMessages
 import org.mozkey.inputmethod.engine.PhraseHistory
 import org.mozkey.inputmethod.keyboard.CandidateBarView
 import org.mozkey.inputmethod.keyboard.CandidatePacking
+import org.mozkey.inputmethod.keyboard.CursorExpectation
 import org.mozkey.inputmethod.keyboard.FunctionKey
 import org.mozkey.inputmethod.keyboard.KeyAction
 import org.mozkey.inputmethod.keyboard.KeyboardLayouts
 import org.mozkey.inputmethod.keyboard.KeyboardMode
 import org.mozkey.inputmethod.keyboard.KeyboardView
+import org.mozkey.inputmethod.keyboard.LatinVariants
+import org.mozkey.inputmethod.keyboard.LatinWordTracker
 import org.mozkey.inputmethod.keyboard.Theme
 import org.mozkey.inputmethod.settings.Prefs
 import org.mozkey.inputmethod.zenz.ZenzManager
@@ -104,6 +107,22 @@ class MozkeyInputMethodService :
     private var pendingCallback: Runnable? = null
     private var fieldIncognito = false
     private var fieldIsPassword = false
+
+    /**
+     * False where the alphabet word variants must not be offered: password fields
+     * (nothing typed there is remembered) and editors without a text model
+     * (TYPE_NULL, such as terminals), where the replacement cannot be trusted.
+     */
+    private var fieldAllowsLatinVariants = false
+
+    /** The word being typed on an alphabet keyboard (plan B', design notes §11). */
+    private val latinWord = LatinWordTracker()
+
+    /** Tells the cursor reports of our own direct edits from foreign cursor moves. */
+    private val cursorExpectation = CursorExpectation()
+
+    /** Word variants currently shown in the candidate bar, by their reserved negative id. */
+    private var variantById: Map<Int, String> = emptyMap()
 
     private val isKanaMode: Boolean
         get() = mode == KeyboardMode.KANA_FLICK || mode == KeyboardMode.KANA_QWERTY
@@ -173,9 +192,13 @@ class MozkeyInputMethodService :
             this, candidateRows, prefs.candidateFontSizeSp.toFloat(), candidateRowHeightDp,
         )
         bar.onCandidateSelected = { candidate ->
+            val variant = variantById[candidate.id]
             val entry = historyById[candidate.id]
-            if (entry != null) commitHistoryPhrase(entry)
-            else sendSessionCommand(MozcMessages.submitCandidate(candidate.id))
+            when {
+                variant != null -> replaceLatinWord(variant)
+                entry != null -> commitHistoryPhrase(entry)
+                else -> sendSessionCommand(MozcMessages.submitCandidate(candidate.id))
+            }
         }
         // Fixed for the number of rows, however many candidates there are, so the
         // window does not resize while typing.
@@ -262,6 +285,9 @@ class MozkeyInputMethodService :
             ) || inputClass == InputType.TYPE_CLASS_NUMBER &&
             variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
         fieldIncognito = info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+        fieldAllowsLatinVariants = !fieldIsPassword && info.inputType != InputType.TYPE_NULL
+        resetLatinWord()
+        cursorExpectation.sync(info.initialSelStart, info.initialSelEnd)
 
         mode = when {
             inputClass == InputType.TYPE_CLASS_NUMBER ||
@@ -293,6 +319,7 @@ class MozkeyInputMethodService :
 
     override fun onFinishInputView(finishingInput: Boolean) {
         abandonComposition(finishInEditor = true)
+        resetLatinWord()
         engine.syncData()
         phraseHistory.flush()
         super.onFinishInputView(finishingInput)
@@ -300,6 +327,7 @@ class MozkeyInputMethodService :
 
     override fun onFinishInput() {
         abandonComposition(finishInEditor = false)
+        resetLatinWord()
         super.onFinishInput()
     }
 
@@ -310,6 +338,9 @@ class MozkeyInputMethodService :
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         composingStart = candidatesStart
+        // Plan B': a cursor move that is not one of our own edits (a tap in the text,
+        // a selection, the app changing it) ends the remembered word.
+        if (!cursorExpectation.report(newSelStart, newSelEnd)) resetLatinWord()
         // The user (or the app) moved the cursor out of the text being composed:
         // leave that text as it is and start over. A report without a composing
         // region is ignored on purpose, because reports arrive asynchronously and
@@ -384,10 +415,12 @@ class MozkeyInputMethodService :
                 updateKeyboard()
             }
             Prefs.KEY_ALPHABET_LAYOUT -> if (mode.isAlphabet) {
+                resetLatinWord()
                 mode = alphabetMode()
                 shift = ShiftState.OFF
                 updateKeyboard()
             }
+            Prefs.KEY_LATIN_VARIANTS -> resetLatinWord()
             Prefs.KEY_HAPTIC -> keyboardView?.hapticEnabled = prefs.haptic
             // Colors are read when the views are created, so build them again.
             // The candidate rows, row height and text size change the bar's height
@@ -444,6 +477,11 @@ class MozkeyInputMethodService :
                     sendMozcKey(MozcMessages.specialKey(MozcKeyEvent.SpecialKey.BACKSPACE))
                 } else {
                     sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                    // One character before the cursor (a selection would already have
+                    // ended the word and made the cursor unknown).
+                    cursorExpectation.edit(-1)
+                    latinWord.backspace()
+                    showLatinVariants()
                 }
             FunctionKey.SPACE ->
                 if (isKanaMode && engine.isReady) {
@@ -453,13 +491,22 @@ class MozkeyInputMethodService :
                 }
             FunctionKey.ENTER ->
                 if (composing) sendMozcKey(MozcMessages.specialKey(MozcKeyEvent.SpecialKey.VIRTUAL_ENTER))
-                else sendKeyChar('\n')
+                else {
+                    endLatinWordAtUnknownCursor()
+                    sendKeyChar('\n')
+                }
             FunctionKey.LEFT ->
                 if (composing) sendMozcKey(MozcMessages.specialKey(MozcKeyEvent.SpecialKey.VIRTUAL_LEFT))
-                else sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
+                else {
+                    endLatinWordAtUnknownCursor()
+                    sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
+                }
             FunctionKey.RIGHT ->
                 if (composing) sendMozcKey(MozcMessages.specialKey(MozcKeyEvent.SpecialKey.VIRTUAL_RIGHT))
-                else sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
+                else {
+                    endLatinWordAtUnknownCursor()
+                    sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
+                }
             FunctionKey.MODE_KANA -> switchMode(kanaMode())
             FunctionKey.MODE_ALPHABET -> switchMode(alphabetMode())
             FunctionKey.MODE_SYMBOL -> switchMode(KeyboardMode.SYMBOL_1)
@@ -483,6 +530,7 @@ class MozkeyInputMethodService :
 
     private fun switchMode(newMode: KeyboardMode) {
         if (mode == newMode) return
+        resetLatinWord()
         val leavingKana = isKanaMode
         mode = newMode
         if (leavingKana && !isKanaMode) {
@@ -498,11 +546,93 @@ class MozkeyInputMethodService :
         val connection = currentInputConnection ?: return
         if (hasComposition || inFlight > 0) abandonComposition(finishInEditor = true)
         val shifted = shift != ShiftState.OFF && mode.isAlphabet
-        connection.commitText(if (shifted) text.uppercase() else text, 1)
+        val committed = if (shifted) text.uppercase() else text
+        val variants = latinVariantsActive()
+        // A word that goes on from text already in the editor (the cursor was put
+        // inside a word) cannot be followed from its start: not offered.
+        val joinsText = variants && committed.firstOrNull()?.let(latinWord::startsWord) == true &&
+            LatinVariants.continuesWord(connection.getTextBeforeCursor(1, 0))
+        connection.commitText(committed, 1)
+        cursorExpectation.edit(committed.length)
+        if (variants) {
+            latinWord.commit(committed)
+            if (joinsText) latinWord.suspend()
+            showLatinVariants()
+        } else {
+            resetLatinWord()
+        }
         if (shift == ShiftState.ONCE) {
             shift = ShiftState.OFF
             updateKeyboard()
         }
+    }
+
+    // ------------------------------------------------- alphabet word variants
+
+    /** Plan B' is on: an alphabet keyboard, the setting, and a field that allows it. */
+    private fun latinVariantsActive(): Boolean =
+        mode.isAlphabet && fieldAllowsLatinVariants && prefs.latinVariants
+
+    /** Forgets the remembered word and takes its variants off the candidate bar. */
+    private fun resetLatinWord() {
+        latinWord.reset()
+        if (variantById.isNotEmpty()) {
+            variantById = emptyMap()
+            candidateBar?.setCandidates(emptyList(), -1)
+        }
+    }
+
+    /**
+     * Enter and the arrow keys end the word. Where the cursor lands is up to the app
+     * (an editor action, a line end), so it is unknown until the next report.
+     */
+    private fun endLatinWordAtUnknownCursor() {
+        resetLatinWord()
+        cursorExpectation.sync(-1, -1)
+    }
+
+    /** Shows the variants of the remembered word, or clears them when there are none. */
+    private fun showLatinVariants() {
+        val word = latinWord.word
+        val forms = if (word.isEmpty() || !latinVariantsActive()) emptyList() else LatinVariants.variants(word)
+        if (forms.isEmpty() && variantById.isEmpty()) return
+        variantById = forms.mapIndexed { index, form -> variantId(index) to form }.toMap()
+        candidateBar?.setCandidates(
+            forms.mapIndexed { index, form -> CandidateBarView.Candidate(variantId(index), form, null) },
+            -1,
+        )
+    }
+
+    /**
+     * Replaces the remembered word before the cursor with [variant] (a trailing ' or -
+     * stays). Only when the editor really has that word right before the cursor:
+     * otherwise (the app changed the text, or cannot tell) nothing is deleted.
+     */
+    private fun replaceLatinWord(variant: String) {
+        val connection = currentInputConnection
+        val word = latinWord.word
+        val suffix = latinWord.suffix
+        val typed = word + suffix
+        if (connection == null || word.isEmpty() || !latinVariantsActive()) {
+            resetLatinWord()
+            return
+        }
+        // The word itself, and no word character in front of it (it must be whole).
+        val before = connection.getTextBeforeCursor(typed.length + 1, 0)?.toString()
+        if (before == null || !before.endsWith(typed) ||
+            LatinVariants.continuesWord(before.substring(0, before.length - typed.length))
+        ) {
+            resetLatinWord()
+            return
+        }
+        connection.beginBatchEdit()
+        connection.deleteSurroundingText(typed.length, 0)
+        connection.commitText(variant + suffix, 1)
+        connection.endBatchEdit()
+        cursorExpectation.edit(variant.length - word.length)
+        // Remembered in the chosen form: another form can be chosen, and typing goes on from it.
+        latinWord.replaceWord(variant)
+        showLatinVariants()
     }
 
     private fun sendMozcKey(key: MozcKeyEvent, isCharacter: Boolean = false) {
@@ -801,6 +931,8 @@ class MozkeyInputMethodService :
         composingStart = -1
         lastReading = ""
         historyById = emptyMap()
+        latinWord.reset()
+        variantById = emptyMap()
         if (engine.isReady) {
             // RESET_CONTEXT cancels any composition and confirms pending learning.
             // REVERT must not be used here: with no composition it undoes the
@@ -841,6 +973,11 @@ class MozkeyInputMethodService :
         private const val HISTORY_ID_BASE = -1_000_000
 
         private fun historyId(index: Int): Int = HISTORY_ID_BASE - index
+
+        /** Alphabet word variants use their own reserved range, apart from the history ids. */
+        private const val VARIANT_ID_BASE = -2_000_000
+
+        private fun variantId(index: Int): Int = VARIANT_ID_BASE - index
 
         /** Build.VERSION_CODES for Android 17. */
         private const val API_ANDROID_17 = 37
