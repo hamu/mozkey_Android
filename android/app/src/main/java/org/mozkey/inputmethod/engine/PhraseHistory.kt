@@ -31,16 +31,35 @@ class PhraseHistory(private val file: File) {
     }
     private val savePending = AtomicBoolean(false)
 
-    /** Remembers one committed phrase. Unconverted text (reading == value) is not a phrase. */
-    fun record(reading: String, value: String, now: Long = System.currentTimeMillis()) {
-        if (reading.length < MIN_READING_LENGTH || value.length < MIN_VALUE_LENGTH) return
-        if (reading == value) return
+    /**
+     * Remembers one committed phrase. Unconverted text (reading == value) is not a phrase.
+     * Returns true when the phrase was recorded (so [unrecord] may take it back).
+     */
+    fun record(reading: String, value: String, now: Long = System.currentTimeMillis()): Boolean {
+        if (reading.length < MIN_READING_LENGTH || value.length < MIN_VALUE_LENGTH) return false
+        if (reading == value) return false
         synchronized(lock) {
             ensureLoadedLocked()
             val key = keyOf(reading, value)
             val old = entries[key]
             entries[key] = Entry(reading, value, (old?.count ?: 0) + 1, now)
             trimLocked()
+        }
+        scheduleSave()
+        return true
+    }
+
+    /**
+     * Takes back one [record] of the phrase (the commit was undone): the use count
+     * goes down by one, and a phrase used only that once is forgotten. The last-used
+     * time stays as it is.
+     */
+    fun unrecord(reading: String, value: String) {
+        synchronized(lock) {
+            ensureLoadedLocked()
+            val key = keyOf(reading, value)
+            val old = entries[key] ?: return
+            if (old.count <= 1) entries.remove(key) else entries[key] = old.copy(count = old.count - 1)
         }
         scheduleSave()
     }
