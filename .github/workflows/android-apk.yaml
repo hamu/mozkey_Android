@@ -24,7 +24,56 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Host-side unit tests of the plain-Kotlin logic (android/app/src/test).
+  # They only need the generated protobuf classes to compile the app sources,
+  # not libmozc.so, the dictionary or llama.cpp, so they run in their own short
+  # job first: a failing test stops the workflow before the long native build.
+  unit-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Android Gradle plugin 9.3 (API level 37) requires Gradle 9.5.0 or newer.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "9.5.0"
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      # The app sources import the Java (lite) classes generated from
+      # src/protocol/*.proto, which are not checked in.
+      - name: Generate protobuf classes
+        run: android/scripts/prepare_native.sh proto
+
+      - name: Run unit tests
+        run: gradle -p android --no-daemon :app:testDebugUnitTest
+
+      - name: upload test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: mozkey-android-unit-test-reports
+          path: |
+            android/app/build/reports/tests/testDebugUnitTest/
+            android/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+
   apk:
+    needs: unit-test
     # https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md
     runs-on: ubuntu-24.04
     timeout-minutes: 150
