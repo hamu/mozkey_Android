@@ -579,7 +579,8 @@ class TurnEngineTest {
 
     @Test
     fun youonOutputsAreKeyCodeSequences() {
-        val s = stroke("か").to(-30f, 0f).to(-50f, 20f).to(-50f, 45f).to(-65f, 60f)
+        // ぎょう: ぎ, then on to where こ is (§13.13), then "う" down-left.
+        val s = stroke("か").to(-30f, 0f).to(-50f, 20f).to(0f, 56f).to(-15f, 71f)
         val expected = "a[^`;".map { it.code }.toIntArray()
         assertEquals(KeyAction.MozcSequence(expected), s.engine.release(s.time + 100).action)
     }
