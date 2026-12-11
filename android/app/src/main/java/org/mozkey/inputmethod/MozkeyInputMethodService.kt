@@ -27,6 +27,7 @@ import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Preedit
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Result
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.SessionCommand
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoConfig.Config
+import org.mozkey.inputmethod.engine.CommitUndoState
 import org.mozkey.inputmethod.engine.Diagnostics
 import org.mozkey.inputmethod.engine.MozcEngine
 import org.mozkey.inputmethod.engine.MozcMessages
@@ -109,11 +110,12 @@ class MozkeyInputMethodService :
     private var fieldIsPassword = false
 
     /**
-     * False where the alphabet word variants must not be offered: password fields
-     * (nothing typed there is remembered) and editors without a text model
-     * (TYPE_NULL, such as terminals), where the replacement cannot be trusted.
+     * False where the IME must not rewrite text it committed before (the alphabet
+     * word variants, the commit undo): password fields (nothing typed there is
+     * remembered, and the text cannot be seen) and editors without a text model
+     * (TYPE_NULL, such as terminals), where the text before the cursor cannot be trusted.
      */
-    private var fieldAllowsLatinVariants = false
+    private var fieldAllowsTextRewrite = false
 
     /** The word being typed on an alphabet keyboard (plan B', design notes §11). */
     private val latinWord = LatinWordTracker()
@@ -123,6 +125,22 @@ class MozkeyInputMethodService :
 
     /** Word variants currently shown in the candidate bar, by their reserved negative id. */
     private var variantById: Map<Int, String> = emptyMap()
+
+    /** Commits of kana conversions that Mozc's UNDO may take back (commit undo). */
+    private val commitUndo = CommitUndoState()
+
+    /** `status.undo_available` of the last rendered output. */
+    private var lastUndoAvailable = false
+
+    /** The part of the shown preedit left of the cursor (empty when nothing is composed). */
+    private var preeditBeforeCursor = ""
+
+    /** The candidates of the last rendered output, without the undo chip. */
+    private var candidateBase: List<CandidateBarView.Candidate> = emptyList()
+    private var candidateBaseFocused = -1
+
+    /** True while the candidate bar starts with the undo chip. */
+    private var undoChipShown = false
 
     private val isKanaMode: Boolean
         get() = mode == KeyboardMode.KANA_FLICK || mode == KeyboardMode.KANA_QWERTY
@@ -195,6 +213,7 @@ class MozkeyInputMethodService :
             val variant = variantById[candidate.id]
             val entry = historyById[candidate.id]
             when {
+                candidate.id == UNDO_ID -> requestCommitUndo()
                 variant != null -> replaceLatinWord(variant)
                 entry != null -> commitHistoryPhrase(entry)
                 else -> sendSessionCommand(MozcMessages.submitCandidate(candidate.id))
@@ -285,7 +304,7 @@ class MozkeyInputMethodService :
             ) || inputClass == InputType.TYPE_CLASS_NUMBER &&
             variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
         fieldIncognito = info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
-        fieldAllowsLatinVariants = !fieldIsPassword && info.inputType != InputType.TYPE_NULL
+        fieldAllowsTextRewrite = !fieldIsPassword && info.inputType != InputType.TYPE_NULL
         resetLatinWord()
         cursorExpectation.sync(info.initialSelStart, info.initialSelEnd)
 
@@ -341,6 +360,12 @@ class MozkeyInputMethodService :
         // Plan B': a cursor move that is not one of our own edits (a tap in the text,
         // a selection, the app changing it) ends the remembered word.
         if (!cursorExpectation.report(newSelStart, newSelEnd)) resetLatinWord()
+        // Commit undo: Mozc does not see a tap in the text, a selection or the app
+        // moving the cursor, so the IME stops offering the undo after any of them.
+        if (commitUndo.depth > 0) {
+            commitUndo.onCursorReport(newSelStart, newSelEnd, composing = candidatesStart >= 0)
+            if (commitUndo.depth == 0 && undoChipShown) applyCandidateBar()
+        }
         // The user (or the app) moved the cursor out of the text being composed:
         // leave that text as it is and start over. A report without a composing
         // region is ignored on purpose, because reports arrive asynchronously and
@@ -421,6 +446,7 @@ class MozkeyInputMethodService :
                 updateKeyboard()
             }
             Prefs.KEY_LATIN_VARIANTS -> resetLatinWord()
+            Prefs.KEY_COMMIT_UNDO -> dropCommitUndo()
             Prefs.KEY_HAPTIC -> keyboardView?.hapticEnabled = prefs.haptic
             // Colors are read when the views are created, so build them again.
             // The candidate rows, row height and text size change the bar's height
@@ -476,6 +502,7 @@ class MozkeyInputMethodService :
                 if (isKanaMode && engine.isReady) {
                     sendMozcKey(MozcMessages.specialKey(MozcKeyEvent.SpecialKey.BACKSPACE))
                 } else {
+                    dropCommitUndo()
                     sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
                     // One character before the cursor (a selection would already have
                     // ended the word and made the cursor unknown).
@@ -492,18 +519,23 @@ class MozkeyInputMethodService :
             FunctionKey.ENTER ->
                 if (composing) sendMozcKey(MozcMessages.specialKey(MozcKeyEvent.SpecialKey.VIRTUAL_ENTER))
                 else {
+                    // Straight to the editor: Mozc never sees it, so its undo stack
+                    // would outlive the change. The same for the arrows below.
+                    dropCommitUndo()
                     endLatinWordAtUnknownCursor()
                     sendKeyChar('\n')
                 }
             FunctionKey.LEFT ->
                 if (composing) sendMozcKey(MozcMessages.specialKey(MozcKeyEvent.SpecialKey.VIRTUAL_LEFT))
                 else {
+                    dropCommitUndo()
                     endLatinWordAtUnknownCursor()
                     sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
                 }
             FunctionKey.RIGHT ->
                 if (composing) sendMozcKey(MozcMessages.specialKey(MozcKeyEvent.SpecialKey.VIRTUAL_RIGHT))
                 else {
+                    dropCommitUndo()
                     endLatinWordAtUnknownCursor()
                     sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
                 }
@@ -545,6 +577,7 @@ class MozkeyInputMethodService :
     private fun commitDirect(text: String) {
         val connection = currentInputConnection ?: return
         if (hasComposition || inFlight > 0) abandonComposition(finishInEditor = true)
+        dropCommitUndo()
         val shifted = shift != ShiftState.OFF && mode.isAlphabet
         val committed = if (shifted) text.uppercase() else text
         val variants = latinVariantsActive()
@@ -571,7 +604,7 @@ class MozkeyInputMethodService :
 
     /** Plan B' is on: an alphabet keyboard, the setting, and a field that allows it. */
     private fun latinVariantsActive(): Boolean =
-        mode.isAlphabet && fieldAllowsLatinVariants && prefs.latinVariants
+        mode.isAlphabet && fieldAllowsTextRewrite && prefs.latinVariants
 
     /** Forgets the remembered word and takes its variants off the candidate bar. */
     private fun resetLatinWord() {
@@ -652,7 +685,8 @@ class MozkeyInputMethodService :
         }
     }
 
-    private fun sendSessionCommand(command: SessionCommand) {
+    /** [undoOf]: the command is an UNDO taking back that commit (checked when it answers). */
+    private fun sendSessionCommand(command: SessionCommand, undoOf: CommitUndoState.Commit? = null) {
         if (!engine.isReady) return
         cancelPendingCallback()
         val sentEpoch = epoch
@@ -660,7 +694,7 @@ class MozkeyInputMethodService :
         engine.sendCommand(command, compositionContext) { output ->
             if (sentEpoch != epoch) return@sendCommand
             inFlight--
-            render(output)
+            if (undoOf != null) renderUndo(output, undoOf) else render(output)
         }
     }
 
@@ -683,6 +717,8 @@ class MozkeyInputMethodService :
 
     /** A special key Mozc did not handle (no composition): apply it to the editor. */
     private fun handleUnconsumed(key: MozcKeyEvent.SpecialKey) {
+        // The editor changes without Mozc: its undo stack no longer matches.
+        dropCommitUndo()
         when (key) {
             MozcKeyEvent.SpecialKey.BACKSPACE -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             MozcKeyEvent.SpecialKey.SPACE -> currentInputConnection?.commitText(" ", 1)
@@ -704,20 +740,34 @@ class MozkeyInputMethodService :
         // just committed precedes the reading of what is still being composed.
         val remainingReading =
             if (hasPreedit) output.preedit.segmentList.joinToString("") { it.key } else ""
-        if (committed) recordPhrase(output.result.value, remainingReading)
+        val recordedReading = if (committed) recordPhrase(output.result.value, remainingReading) else null
         lastReading = remainingReading
 
+        // Commit undo: a commit Mozc can take back is remembered; an output without
+        // undo_available (typing, ⌫, a reset...) means nothing can be taken back.
+        lastUndoAvailable = output.hasStatus() && output.status.undoAvailable
+        commitUndo.onOutput(lastUndoAvailable, if (committed) output.result.value else null, recordedReading)
+
+        preeditBeforeCursor = ""
         if (connection != null) {
             connection.beginBatchEdit()
             if (output.hasDeletionRange()) {
                 val range = output.deletionRange
-                connection.deleteSurroundingText(-range.offset, range.length + range.offset)
+                // Mozc counts the range from the start of the preedit (commands.proto
+                // DeletionRange), the editor from the cursor: the preedit goes first.
+                // The lengths are in Unicode characters (Util::CharsLen), so code
+                // points, or a surrogate pair (emoji, 𠮷) would be cut in half.
+                if (hasComposition) connection.setComposingText("", 1)
+                connection.deleteSurroundingTextInCodePoints(
+                    (-range.offset).coerceAtLeast(0), (range.length + range.offset).coerceAtLeast(0),
+                )
+                commitUndo.expectCursorMove()
             }
             if (committed) {
                 connection.commitText(output.result.value, 1)
             }
             if (hasPreedit) {
-                showPreedit(connection, output.preedit)
+                preeditBeforeCursor = showPreedit(connection, output.preedit)
             } else if (hasComposition && !committed) {
                 connection.setComposingText("", 1)
             }
@@ -745,7 +795,8 @@ class MozkeyInputMethodService :
         scheduleCallback(output)
     }
 
-    private fun showPreedit(connection: InputConnection, preedit: Preedit) {
+    /** Shows [preedit] in the editor. Returns the part of it left of the cursor. */
+    private fun showPreedit(connection: InputConnection, preedit: Preedit): String {
         val text = StringBuilder()
         val spans = ArrayList<Triple<Int, Int, Boolean>>()
         var converted = false
@@ -782,9 +833,34 @@ class MozkeyInputMethodService :
         val length = text.codePointCount(0, text.length)
         val cursor = preedit.cursor
         if (cursor in 0 until length && composingStart >= 0) {
-            val offset = composingStart + text.offsetByCodePoints(0, cursor)
+            val inPreedit = text.offsetByCodePoints(0, cursor)
+            val offset = composingStart + inPreedit
             connection.setSelection(offset, offset)
+            return text.substring(0, inPreedit)
         }
+        // setComposingText(..., 1) leaves the cursor at the end of the preedit.
+        return text.toString()
+    }
+
+    /**
+     * Mozc's answer to an UNDO for [commit]. It is applied only when it deletes
+     * exactly that commit (checked against the editor before the UNDO was sent).
+     * Otherwise Mozc's stack held something else (a commit Mozc did not record,
+     * such as the Enter on a Zenz correction): the editor is left as it is and
+     * the session starts over.
+     */
+    private fun renderUndo(output: Output, commit: CommitUndoState.Commit) {
+        val range = if (output.hasDeletionRange()) output.deletionRange else null
+        if (!CommitUndoState.deletionMatches(range != null, range?.offset ?: 0, range?.length ?: 0, commit.text)) {
+            Diagnostics.commitUndoRejected.incrementAndGet()
+            abandonComposition(finishInEditor = true)
+            return
+        }
+        // The undone commit is no longer a phrase the user chose.
+        commit.recordedReading?.let { phraseHistory.unrecord(it, commit.text) }
+        // The composing region moves with the deletion; let the next report say where.
+        composingStart = -1
+        render(output)
     }
 
     private fun showCandidates(output: Output) {
@@ -831,7 +907,71 @@ class MozkeyInputMethodService :
             list.addAll(0, chips)
             if (focused >= 0) focused += chips.size
         }
-        bar.setCandidates(list, focused)
+        candidateBase = list
+        candidateBaseFocused = focused
+        applyCandidateBar(bar)
+    }
+
+    /**
+     * Shows the candidates of the last output, led by the undo chip while a commit
+     * can be taken back. Called again (without a new output) when the undo ends.
+     */
+    private fun applyCandidateBar(bar: CandidateBarView? = candidateBar) {
+        if (bar == null) return
+        val offer = CommitUndoState.shouldOfferChip(
+            enabled = prefs.commitUndo,
+            kanaMode = isKanaMode,
+            fieldAllowsRewrite = fieldAllowsTextRewrite,
+            undoAvailable = lastUndoAvailable,
+            depth = commitUndo.depth,
+        )
+        undoChipShown = offer
+        if (offer) {
+            val list = ArrayList<CandidateBarView.Candidate>(candidateBase.size + 1)
+            list.add(CandidateBarView.Candidate(UNDO_ID, UNDO_LABEL, null))
+            list.addAll(candidateBase)
+            bar.setCandidates(list, if (candidateBaseFocused >= 0) candidateBaseFocused + 1 else -1)
+        } else {
+            bar.setCandidates(candidateBase, candidateBaseFocused)
+        }
+    }
+
+    // ------------------------------------------------------------ commit undo
+
+    /** Stops offering the commit undo (Mozc's stack is left alone: no command is sent). */
+    private fun dropCommitUndo() {
+        commitUndo.invalidate()
+        if (undoChipShown) applyCandidateBar()
+    }
+
+    /**
+     * The undo chip was tapped. UNDO goes to Mozc only when the editor still shows
+     * the commit right before the composition (or the cursor), with nothing
+     * selected (design notes §6.3); otherwise the undo just ends.
+     */
+    private fun requestCommitUndo() {
+        val commit = commitUndo.top
+        val connection = currentInputConnection
+        val offered = CommitUndoState.shouldOfferChip(
+            prefs.commitUndo, isKanaMode, fieldAllowsTextRewrite, lastUndoAvailable, commitUndo.depth,
+        )
+        // A tap while a command is on its way (a quick second tap on the chip) is
+        // ignored: the answer may still change what the next UNDO would take back.
+        if (inFlight > 0) return
+        if (commit == null || connection == null || !offered || !engine.isReady) {
+            dropCommitUndo()
+            return
+        }
+        val preedit = if (hasComposition) preeditBeforeCursor else ""
+        val before = connection.getTextBeforeCursor(commit.text.length + preedit.length + 1, 0)
+        val selected = connection.getSelectedText(0)
+        if (!CommitUndoState.matchesEditor(before, selected, commit.text, preedit)) {
+            dropCommitUndo()
+            return
+        }
+        commitUndo.popForUndo()
+        Diagnostics.commitUndoSent.incrementAndGet()
+        sendSessionCommand(MozcMessages.command(SessionCommand.CommandType.UNDO), undoOf = commit)
     }
 
     // --------------------------------------------------------- phrase history
@@ -844,18 +984,19 @@ class MozkeyInputMethodService :
      * Records one committed conversion in the phrase history. [remainingReading]
      * is the reading of the part still being composed after the commit (empty
      * when the commit finished the composition); the committed part's reading
-     * is what precedes it in [lastReading].
+     * is what precedes it in [lastReading]. Returns the reading it was recorded
+     * under, or null when nothing was recorded.
      */
-    private fun recordPhrase(value: String, remainingReading: String) {
-        if (!phraseLearningAllowed()) return
+    private fun recordPhrase(value: String, remainingReading: String): String? {
+        if (!phraseLearningAllowed()) return null
         val committedReading = when {
             remainingReading.isEmpty() -> lastReading
             lastReading.endsWith(remainingReading) ->
                 lastReading.dropLast(remainingReading.length)
-            else -> return
+            else -> return null
         }
-        if (committedReading.isEmpty()) return
-        phraseHistory.record(committedReading, value)
+        if (committedReading.isEmpty()) return null
+        return if (phraseHistory.record(committedReading, value)) committedReading else null
     }
 
     /**
@@ -933,6 +1074,13 @@ class MozkeyInputMethodService :
         historyById = emptyMap()
         latinWord.reset()
         variantById = emptyMap()
+        // RESET_CONTEXT below empties Mozc's undo stack too.
+        commitUndo.invalidate()
+        lastUndoAvailable = false
+        preeditBeforeCursor = ""
+        candidateBase = emptyList()
+        candidateBaseFocused = -1
+        undoChipShown = false
         if (engine.isReady) {
             // RESET_CONTEXT cancels any composition and confirms pending learning.
             // REVERT must not be used here: with no composition it undoes the
@@ -978,6 +1126,15 @@ class MozkeyInputMethodService :
         private const val VARIANT_ID_BASE = -2_000_000
 
         private fun variantId(index: Int): Int = VARIANT_ID_BASE - index
+
+        /** The commit undo chip, in a reserved id of its own (apart from the history and variant ranges). */
+        private const val UNDO_ID = -3_000_000
+
+        /**
+         * Label of the undo chip. The candidate bar draws only a candidate's value
+         * (a description is read out, not shown), so "戻す" is part of the label.
+         */
+        private const val UNDO_LABEL = "↶ 戻す"
 
         /** Build.VERSION_CODES for Android 17. */
         private const val API_ANDROID_17 = 37

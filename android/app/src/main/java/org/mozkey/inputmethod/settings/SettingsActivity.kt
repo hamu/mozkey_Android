@@ -106,6 +106,10 @@ class SettingsActivity : Activity() {
                     prefs.liveConversion,
                 ) { prefs.liveConversion = it },
                 ui.toggleRow(
+                    getString(R.string.settings_commit_undo), getString(R.string.settings_commit_undo_note),
+                    prefs.commitUndo,
+                ) { prefs.commitUndo = it },
+                ui.toggleRow(
                     getString(R.string.settings_zenz), getString(R.string.settings_zenz_note), prefs.zenz,
                 ) { prefs.zenz = it },
                 ui.toggleRow(
@@ -535,6 +539,8 @@ class SettingsActivity : Activity() {
             append("zenz_callbacks=").append(Diagnostics.zenzCallbacks.get()).append('\n')
             append("zenz_pending_outputs=").append(Diagnostics.zenzPendingOutputs.get()).append('\n')
             append("zenz_applied_outputs=").append(Diagnostics.zenzAppliedOutputs.get()).append('\n')
+            append("commit_undo_sent=").append(Diagnostics.commitUndoSent.get()).append('\n')
+            append("commit_undo_rejected=").append(Diagnostics.commitUndoRejected.get()).append('\n')
             append("--- zenz runtime ---\n")
             append(zenz?.nativeStats()?.ifEmpty { "-" } ?: "-")
         }

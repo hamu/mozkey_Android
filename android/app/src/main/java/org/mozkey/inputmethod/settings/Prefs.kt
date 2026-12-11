@@ -34,6 +34,14 @@ class Prefs(context: Context) {
         get() = raw.getBoolean(KEY_LATIN_VARIANTS, true)
         set(value) = raw.edit().putBoolean(KEY_LATIN_VARIANTS, value).apply()
 
+    /**
+     * Commit undo (確定アンドゥ): right after a kana conversion is committed, the
+     * candidate bar starts with "↶ 戻す", which takes the commit back (Mozc's UNDO).
+     */
+    var commitUndo: Boolean
+        get() = raw.getBoolean(KEY_COMMIT_UNDO, true)
+        set(value) = raw.edit().putBoolean(KEY_COMMIT_UNDO, value).apply()
+
     var liveConversion: Boolean
         get() = raw.getBoolean(KEY_LIVE_CONVERSION, true)
         set(value) = raw.edit().putBoolean(KEY_LIVE_CONVERSION, value).apply()
@@ -192,6 +200,7 @@ class Prefs(context: Context) {
         const val KEY_ALPHABET_LAYOUT = "alphabet_layout"
         const val KEY_LATIN_VARIANTS = "latin_variants"
         const val KEY_LIVE_CONVERSION = "live_conversion"
+        const val KEY_COMMIT_UNDO = "commit_undo"
         const val KEY_ZENZ = "zenz"
         const val KEY_ZENZ_TIMEOUT = "zenz_timeout_msec"
         const val KEY_HAPTIC = "haptic"

@@ -15,6 +15,10 @@ object Diagnostics {
     val zenzPendingOutputs = AtomicInteger()
     val zenzAppliedOutputs = AtomicInteger()
 
+    /** Commit undo: UNDO sent, and answers not applied because they did not delete the checked commit. */
+    val commitUndoSent = AtomicInteger()
+    val commitUndoRejected = AtomicInteger()
+
     @Volatile var engineReady = false
     @Volatile var configLiveConversion = false
     @Volatile var configZenz = false
