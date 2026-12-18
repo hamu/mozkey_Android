@@ -439,14 +439,184 @@ class StrokeEngineTest {
         }
     }
 
+    // ------------------------- flick consonants of Y and the vowel keys (design §16)
+
+    /**
+     * Decision 6 revised (owner's request of 2026-12-18): Y's L goes on to a vowel like
+     * the consonant keys' flicks (la = ぁ). Replaces Phase 1's `yLeftFlickDoesNotStroke`,
+     * which fixed the old decision (Y → L → A = "l").
+     */
     @Test
-    fun yLeftFlickDoesNotStroke() {
+    fun yLeftFlickStrokes() {
         for (g in both) {
-            // Decision 6: Y's L is a plain flick, also when the finger then goes to a vowel.
             val s = stroke(g, "Y").by(-25f, 0f)
             assertEquals("$g", Key.LEFT, s.engine.latchedFlick)
+            assertEquals("$g", listOf("A", "I", "U", "E", "O").map(g::index), s.engine.targets())
+            assertEquals("$g", "la", s.toCell("A").up())
+            for (v in "AIUEO") {
+                assertEquals("$g $v", "l${v.lowercaseChar()}", stroke(g, "Y").by(-30f, 0f).toCell(v.toString()).up())
+            }
+            // The L flick alone is as before.
+            assertEquals("$g", "l", stroke(g, "Y").by(-30f, 0f).up())
+            assertEquals("$g", "l", stroke(g, "Y").by(-200f, 0f).up())
+            assertEquals("$g", "ぁ", ArteKana.preview(stroke(g, "Y").by(-30f, 0f).toCell("A").engine.romaji()))
+        }
+    }
+
+    /** The vowel keys' taps and plain flicks are exactly what they were (the view's 4-way rule). */
+    @Test
+    fun vowelKeysPlainFlicksAreUnchanged() {
+        val period = KeyAction.MozcChar('.'.code)
+        val wave = KeyAction.MozcAsIs("〜")
+        for (g in both) {
+            assertEquals("$g", "a", stroke(g, "A").by(3f, 3f).up())
+            assertEquals("$g", "x", stroke(g, "A").by(0f, -30f).up())
+            assertEquals("$g", "x", stroke(g, "A").by(0f, -200f).up())
+            assertEquals("$g", "c", stroke(g, "A").by(-30f, 0f).up())
+            // Directions without a flick fall back to the vowel.
+            assertEquals("$g", "a", stroke(g, "A").by(30f, 0f).up())
+            assertEquals("$g", "a", stroke(g, "A").by(0f, 25f).up())
+            assertEquals("$g", "q", stroke(g, "I").by(-30f, 0f).up())
+            assertEquals("$g", "i", stroke(g, "I").by(0f, 30f).up())
+            assertEquals("$g", "v", stroke(g, "U").by(-30f, 0f).up())
+            assertEquals("$g", "u", stroke(g, "U").by(0f, -25f).up())
+            assertEquals("$g", period, stroke(g, "U").by(30f, 0f).upAction())
+            // U → E is the 。 flick (decision 3), also all the way to E's middle.
+            assertEquals("$g", period, stroke(g, "U").toCell("E").upAction())
+            assertEquals("$g", wave, stroke(g, "U").by(0f, 30f).upAction())
+            // A plain flick never offers targets.
+            val s = stroke(g, "U").by(30f, 0f)
+            assertEquals("$g", Key.RIGHT, s.engine.plainDirection)
             assertEquals("$g", emptyList<Int>(), s.engine.targets())
-            assertEquals("$g", "l", s.toCell("A").up())
+            assertEquals("$g", -1, stroke(g, "U").by(3f, 3f).engine.plainDirection)
+            assertEquals("$g", -1, stroke(g, "U").by(-30f, 0f).engine.plainDirection)
+        }
+    }
+
+    /**
+     * Every straight flick from A, I, U (all directions, short to long, several key sizes
+     * and thresholds) enters what the plain flick did: a flick ending in no vowel cell
+     * never becomes a stroke. Exactly diagonal angles are left out (|dx| = |dy|: the
+     * 4-way rule's tie depends on rounding along the path), and so are the short
+     * 78 × 38 keys, where a long diagonal left flick from I / U ends in the vowel cell
+     * above or below (a stroke there by design).
+     */
+    @Test
+    fun straightFlicksFromVowelKeysMatchThePlainRule() {
+        for (g in listOf(standard, docked, Grid(78f, 54f), Grid(56f, 54f), Grid(42f, 81f))) {
+            for (label in listOf("A", "I", "U")) {
+                val index = g.index(label)
+                val key = g.keys[index]
+                for (flick in listOf(6f, 18f, 27f)) {
+                    for (deg in 0 until 360 step 3) {
+                        if (deg % 45 == 0) continue
+                        for (length in listOf(4f, 10f, 17f, 25f, 40f, 90f, 220f)) {
+                            val a = Math.toRadians(deg.toDouble())
+                            val dx = (length * cos(a)).toFloat()
+                            val dy = (-length * sin(a)).toFloat()
+                            val expected = if (abs(dx) < flick && abs(dy) < flick) {
+                                key.action
+                            } else {
+                                val dir = if (abs(dx) >= abs(dy)) (if (dx < 0) Key.LEFT else Key.RIGHT)
+                                    else (if (dy < 0) Key.UP else Key.DOWN)
+                                key.flicks.getOrNull(dir)?.action ?: key.action
+                            }
+                            val what = "$g $label flick $flick $deg° $length"
+                            assertEquals(what, expected, Stroke(g, label, flick).by(dx, dy).upAction())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun vowelKeyFlickConsonantThenVowel() {
+        for (g in both) {
+            val a = g.cell("A")
+            val i = g.cell("I")
+            val u = g.cell("U")
+            // X: up out of A (over the candidate bar), then to a vowel; back to A = xa.
+            for (v in "AIUEO") {
+                val what = "$g X→$v"
+                assertEquals(what, "x${v.lowercaseChar()}", stroke(g, "A").to(a.centerX, a.area.top - 15f).toCell(v.toString()).up())
+            }
+            assertEquals("$g", "ぁ", ArteKana.preview(stroke(g, "A").to(a.centerX, a.area.top - 15f).toCell("A").engine.romaji()))
+            // c: left out of A.
+            for (v in "AIUEO") {
+                assertEquals("$g c→$v", "c${v.lowercaseChar()}", stroke(g, "A").to(a.area.left - 20f, a.centerY).toCell(v.toString()).up())
+            }
+            // Q from I, v from U (both their own cell once they have left it).
+            for (v in "AIUEO") {
+                assertEquals("$g Q→$v", "q${v.lowercaseChar()}", stroke(g, "I").to(i.area.left - 20f, i.centerY).toCell(v.toString()).up())
+                assertEquals("$g v→$v", "v${v.lowercaseChar()}", stroke(g, "U").to(u.area.left - 20f, u.centerY).toCell(v.toString()).up())
+            }
+            // Y after the vowel keys' consonants: xy, cy, vy — not after Q (no "qy…" row).
+            assertEquals("$g", "xy", stroke(g, "A").to(a.centerX, a.area.top - 15f).toCell("Y").up())
+            assertEquals("$g", "cy", stroke(g, "A").to(a.area.left - 20f, a.centerY).toCell("Y").up())
+            val q = stroke(g, "I").to(i.area.left - 20f, i.centerY)
+            assertFalse("$g", g.index("Y") in q.engine.targets())
+            assertEquals("$g", "q", q.toCell("Y").up())
+        }
+    }
+
+    @Test
+    fun vowelKeyOwnCellIsATargetOnlyAfterLeavingIt() {
+        for (g in both) {
+            // X latched while still on A: A is no target, and back in the middle = the tap.
+            val s = stroke(g, "A").by(0f, -20f)
+            assertEquals("$g", Key.UP, s.engine.latchedFlick)
+            assertFalse("$g", s.engine.leftOrigin)
+            assertFalse("$g", g.index("A") in s.engine.targets())
+            assertEquals("$g", "a", s.by(0f, 20f).up())
+            // Out of A and back: xa, also in the tap zone (A is the target then).
+            val a = g.cell("A")
+            val back = stroke(g, "A").to(a.centerX, a.area.top - 15f)
+            assertTrue("$g", back.engine.leftOrigin)
+            assertTrue("$g", g.index("A") in back.engine.targets())
+            back.to(a.centerX, a.centerY)
+            assertEquals("$g", g.index("A"), back.engine.target)
+            assertEquals("$g", "xa", back.up())
+            // Released over the candidate bar or beside the keys: the flick consonant alone.
+            assertEquals("$g", "x", stroke(g, "A").to(a.centerX, a.area.top - 40f).up())
+        }
+    }
+
+    @Test
+    fun vowelKeyLatchFollowsThePlainRuleOnTheKey() {
+        val period = KeyAction.MozcChar('.'.code)
+        for (g in both) {
+            // U: v, then toward 。 while still on U: the plain 。 flick again.
+            assertEquals("$g", period, stroke(g, "U").by(-22f, 0f).by(44f, 0f).upAction())
+            // A: X, then toward the right (no flick there): X stays (on the way to a vowel).
+            val s = stroke(g, "A").by(0f, -22f).by(22f, 22f)
+            assertEquals("$g", Key.UP, s.engine.latchedFlick)
+            // A: X, then c while on A: the latch moves.
+            assertEquals("$g", Key.LEFT, stroke(g, "A").by(0f, -22f).by(-22f, 22f).engine.latchedFlick)
+            // Resting in the tap zone removes the latch (decision 5): the vowel.
+            assertEquals("$g", "a", stroke(g, "A").by(0f, -22f).by(0f, 22f).rest(130).up())
+        }
+    }
+
+    @Test
+    fun vowelKeySwipes() {
+        for (g in both) {
+            val a = g.cell("A")
+            val u = g.cell("U")
+            assertEquals("$g", "lai", stroke(g, "Y").by(-30f, 0f).toCell("A").toCell("I").up())
+            assertEquals("$g", "lenn", stroke(g, "Y").by(-30f, 0f).toCell("E").toCell("N").up())
+            assertEquals("$g", "xyo", stroke(g, "A").to(a.centerX, a.area.top - 15f).toCell("Y").toCell("O").up())
+            assertEquals("$g", "cyu", stroke(g, "A").to(a.area.left - 20f, a.centerY).toCell("Y").toCell("U").up())
+            assertEquals("$g", "vai", stroke(g, "U").to(u.area.left - 20f, u.centerY).toCell("A").toCell("I").up())
+            assertEquals("$g", "ゃ", ArteKana.preview("xya"))
+        }
+    }
+
+    @Test
+    fun eAndOAreNotStroked() {
+        for (g in both) {
+            assertFalse("$g", ArteLayout.strokes(g.cell("E")))
+            assertFalse("$g", ArteLayout.strokes(g.cell("O")))
         }
     }
 

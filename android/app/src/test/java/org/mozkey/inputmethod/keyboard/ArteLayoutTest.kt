@@ -135,11 +135,35 @@ class ArteLayoutTest {
         }
         val y = ArteLayout.cell(keys.getValue("Y"), area)!!
         assertEquals(listOf('l', null, null, null), y.flicks)
-        assertFalse(y.flicksStroke) // decision 6
+        // Decision 6 revised (design §16, 2026-12-18): Y's L and the vowel keys' c X Q v stroke too.
+        assertTrue(y.flicksStroke)
+        assertTrue(ArteLayout.strokes(y))
+        val none = listOf<KeyAction?>(null, null, null, null)
+        assertEquals(none, y.plain)
+        assertEquals(none, k.plain)
         val a = ArteLayout.cell(keys.getValue("A"), area)!!
-        assertEquals(listOf<Char?>(null, null, null, null), a.flicks) // vowel keys latch nothing
+        assertEquals(listOf('c', 'x', null, null), a.flicks)
+        assertTrue(a.flicksStroke)
+        assertEquals(none, a.plain)
+        assertEquals(listOf('q', null, null, null), ArteLayout.cell(keys.getValue("I"), area)!!.flicks)
+        // U: v latches; 。 and 〜 stay plain flicks.
         val u = ArteLayout.cell(keys.getValue("U"), area)!!
-        assertEquals(listOf<Char?>(null, null, null, null), u.flicks)
+        assertEquals(listOf('v', null, null, null), u.flicks)
+        assertEquals(
+            listOf(null, null, KeyAction.MozcChar('.'.code), KeyAction.MozcAsIs("〜")),
+            u.plain,
+        )
+        // E and O have no flick consonant: plain flicks only, no stroke at all.
+        for (label in listOf("E", "O")) {
+            val cell = ArteLayout.cell(keys.getValue(label), area)!!
+            assertEquals(label, listOf<Char?>(null, null, null, null), cell.flicks)
+            assertFalse(label, ArteLayout.strokes(cell))
+            assertEquals(label, keys.getValue(label).flicks.map { it?.action }, cell.plain)
+        }
+        for (label in listOf("A", "I", "U", "K", "S", "N")) {
+            assertTrue(label, ArteLayout.strokes(ArteLayout.cell(keys.getValue(label), area)!!))
+        }
+        assertEquals("q", ArteLayout.CONSONANTS_WITHOUT_Y)
         // Function keys and the other layouts' keys are not アルテ cells.
         assertNull(ArteLayout.cell(arte.rows[0][0], area))
         assertNull(ArteLayout.cell(flick.rows[0][1], area))

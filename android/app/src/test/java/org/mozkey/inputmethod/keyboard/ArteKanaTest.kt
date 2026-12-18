@@ -18,14 +18,17 @@ class ArteKanaTest {
         return file!!.readLines()
     }
 
-    /** Everything a Phase 1 release can send from a consonant key or Y (letters + suffix). */
+    /**
+     * Everything a Phase 1 release can send from a consonant key, Y, or a vowel key's
+     * flick consonant (letters + suffix; design §16 added L and c X Q v).
+     */
     private fun strokeRomaji(): List<String> {
         val area = TrimTracker.Area(0f, 0f, 70f, 54f)
         val cells = ArteLayout.KEYS.flatten().mapNotNull { ArteLayout.cell(it, area) }
         val out = ArrayList<String>()
         for (cell in cells) {
-            if (cell.role == ArteRole.VOWEL) continue
-            val consonants = listOf(cell.letter) + if (cell.flicksStroke) cell.flicks.filterNotNull() else emptyList()
+            val own = if (cell.role == ArteRole.VOWEL) emptyList() else listOf(cell.letter)
+            val consonants = own + if (cell.flicksStroke) cell.flicks.filterNotNull() else emptyList()
             for (c in consonants) {
                 out.add(c.toString())
                 for (v in "aiueo") out.add("$c$v")
@@ -66,6 +69,17 @@ class ArteKanaTest {
         assertEquals("いぇ", ArteKana.preview("ye"))
         assertEquals("ん", ArteKana.preview("nn"))
         assertEquals("きょう", ArteKana.preview("kyou"))
+        // The flick consonants of Y and the vowel keys (design §16).
+        assertEquals("ぁ", ArteKana.preview("la"))
+        assertEquals("ぁ", ArteKana.preview("xa"))
+        assertEquals("ぃ", ArteKana.preview("li"))
+        assertEquals("ゃ", ArteKana.preview("xya"))
+        assertEquals("し", ArteKana.preview("ci"))
+        assertEquals("ちょ", ArteKana.preview("cyo"))
+        assertEquals("くぁ", ArteKana.preview("qa"))
+        assertEquals("ゔ", ArteKana.preview("vu"))
+        assertEquals("ゔぇ", ArteKana.preview("ve"))
+        assertEquals("ぁん", ArteKana.preview("xann"))
     }
 
     /**

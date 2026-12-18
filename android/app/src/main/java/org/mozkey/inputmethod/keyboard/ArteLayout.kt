@@ -8,7 +8,10 @@ enum class ArteRole {
     /** Y: begins a stroke like a consonant (Y → A = や), and is a target after one (K → Y = ky). */
     Y,
 
-    /** A I U E O: tap / flick only, never the start of a stroke; the targets of strokes. */
+    /**
+     * A I U E O: the targets of strokes. Tap / flick, and a stroke only from a flick
+     * consonant (A: c X, I: Q, U: v; design §16).
+     */
     VOWEL,
 }
 
@@ -145,23 +148,37 @@ object ArteLayout {
     )
 
     /**
+     * Flick consonants after which Y is not a target: the QWERTY mobile table has no
+     * "qy…" row at all (Q → Y → A would enter "qや"). x l c v have their rows
+     * (xya = ゃ, lya = ゃ, cya = ちゃ, vya = ゔゃ).
+     */
+    const val CONSONANTS_WITHOUT_Y = "q"
+
+    /**
      * The [StrokeEngine] cell of an アルテ key placed at [area], or null for any other
-     * key. The flick consonants are the letter flicks of consonant keys and of Y; only
-     * the consonant keys' ones go on to a vowel (Y's L is a plain flick, decision 6).
-     * Vowel keys latch nothing: their flicks stay plain flicks. A function flick of a
+     * key. The flick consonants are the letter flicks of every key: those of the
+     * consonant keys (F G P B z D M J W), Y's L, and the vowel keys' c X Q v; all of
+     * them go on to a vowel (design §16: decision 6 revised on the owner's request of
+     * 2026-12-18, for la / xa = ぁ). A vowel key's other flicks (。、！？ー〜（）)
+     * become the cell's [StrokeEngine.Cell.plain] flicks. A function flick of a
      * consonant key (S up = the 10-key) becomes the cell's [StrokeEngine.Cell.upSwitch].
      */
     fun cell(key: Key, area: TrimTracker.Area): StrokeEngine.Cell? {
         val role = key.arte ?: return null
         val letter = (key.action as? KeyAction.MozcChar)?.code?.toChar() ?: return null
         val flicks = (Key.LEFT..Key.DOWN).map { i ->
-            if (role == ArteRole.VOWEL) {
-                null
-            } else {
-                (key.flicks.getOrNull(i)?.action as? KeyAction.MozcChar)?.code?.toChar()?.takeIf { it in 'a'..'z' }
-            }
+            (key.flicks.getOrNull(i)?.action as? KeyAction.MozcChar)?.code?.toChar()?.takeIf { it in 'a'..'z' }
+        }
+        val plain = if (role == ArteRole.VOWEL) {
+            (Key.LEFT..Key.DOWN).map { i -> if (flicks[i] == null) key.flicks.getOrNull(i)?.action else null }
+        } else {
+            listOf(null, null, null, null)
         }
         val upSwitch = if (role == ArteRole.CONSONANT) key.flicks.getOrNull(Key.UP)?.action as? KeyAction.Function else null
-        return StrokeEngine.Cell(area, role, letter, flicks, flicksStroke = role == ArteRole.CONSONANT, upSwitch = upSwitch)
+        return StrokeEngine.Cell(area, role, letter, flicks, flicksStroke = true, upSwitch = upSwitch, plain = plain)
     }
+
+    /** Whether a touch on [cell] is followed by [StrokeEngine]: consonant keys, Y, and vowel keys with a flick consonant (A I U). */
+    fun strokes(cell: StrokeEngine.Cell): Boolean =
+        cell.role != ArteRole.VOWEL || cell.flicks.any { it != null }
 }

@@ -3,7 +3,8 @@ package org.mozkey.inputmethod.keyboard
 /**
  * Romaji → hiragana for the アルテ guide (design §3.6): the kana a stroke would enter
  * ("き", "ぎ", "ky"), shown without asking Mozc. Only the combinations アルテ can send
- * are listed: the vowels, consonant + vowel, consonant + y + vowel (Phase 2) and "nn".
+ * are listed: the vowels, consonant + vowel, consonant + y + vowel (Phase 2) and "nn",
+ * including the flick consonants of Y and the vowel keys (l x c q v, design §16).
  * Every entry equals the row of src/data/preedit/qwerty_mobile-hiragana.tsv, the
  * table Mozc uses for アルテ (checked by ArteKanaTest).
  */
@@ -42,6 +43,16 @@ object ArteKana {
         "rya" to "りゃ", "ryi" to "りぃ", "ryu" to "りゅ", "rye" to "りぇ", "ryo" to "りょ",
         "jya" to "じゃ", "jyi" to "じぃ", "jyu" to "じゅ", "jye" to "じぇ", "jyo" to "じょ",
         "wyi" to "ゐ", "wye" to "ゑ",
+        // The flick consonants of Y and the vowel keys (design §16): L, X, c, Q, v.
+        "la" to "ぁ", "li" to "ぃ", "lu" to "ぅ", "le" to "ぇ", "lo" to "ぉ",
+        "xa" to "ぁ", "xi" to "ぃ", "xu" to "ぅ", "xe" to "ぇ", "xo" to "ぉ",
+        "ca" to "か", "ci" to "し", "cu" to "く", "ce" to "せ", "co" to "こ",
+        "qa" to "くぁ", "qi" to "くぃ", "qu" to "く", "qe" to "くぇ", "qo" to "くぉ",
+        "va" to "ゔぁ", "vi" to "ゔぃ", "vu" to "ゔ", "ve" to "ゔぇ", "vo" to "ゔぉ",
+        "xya" to "ゃ", "xyi" to "ぃ", "xyu" to "ゅ", "xye" to "ぇ", "xyo" to "ょ",
+        "lya" to "ゃ", "lyi" to "ぃ", "lyu" to "ゅ", "lye" to "ぇ", "lyo" to "ょ",
+        "cya" to "ちゃ", "cyi" to "ちぃ", "cyu" to "ちゅ", "cye" to "ちぇ", "cyo" to "ちょ",
+        "vya" to "ゔゃ", "vyi" to "ゔぃ", "vyu" to "ゔゅ", "vye" to "ゔぇ", "vyo" to "ゔょ",
         "nn" to "ん",
     )
 

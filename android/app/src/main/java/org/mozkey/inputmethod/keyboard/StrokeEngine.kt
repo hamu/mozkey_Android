@@ -72,6 +72,17 @@ import kotlin.math.min
  * A target reached (S → A, S → Y) or an element registered comes first, and a latched
  * flick consonant (z) stays itself, so the strokes and swipes from S are unchanged.
  *
+ * Flick consonants of Y and of the vowel keys (design §16, decision 6 revised on
+ * 2026-12-18): Y's L and the c X Q v of A I U go on to a vowel like the consonant
+ * keys' flicks (Y → L → A = "la", A → X → I = "xi", swipes too: A → X → A → I).
+ * A touch on a vowel key strokes only from such a latch. The latch follows the plain
+ * 4-way rule while the finger is on the key: a consonant direction latches it, a
+ * direction with punctuation (U → 。〜, …) makes the touch a plain flick again
+ * ([plainDirection], fired by [Cell.plain] as before), a direction without a flick
+ * keeps the latch. The key's own vowel is a target once the finger has left the key
+ * (A → X above A → back to A = "xa"); a release in the tap zone before that is the
+ * vowel. Y is not a target after Q ([ArteLayout.CONSONANTS_WITHOUT_Y]).
+ *
  * Nothing is sent while the finger moves; the view fires [release]'s action once
  * (decision 1).
  */
@@ -89,10 +100,15 @@ class StrokeEngine(
         val letter: Char,
         /** Consonants latched by a flick (left, up, right, down); null where none. */
         val flicks: List<Char?> = NO_FLICKS,
-        /** Whether a latched flick consonant goes on to a target (false for Y's L, decision 6). */
+        /** Whether a latched flick consonant goes on to a target (decision 6 had false for Y's L; now true everywhere). */
         val flicksStroke: Boolean = true,
         /** Fired by an up flick toward the cell above, decided on release (S: the 10-key, Phase 3). */
         val upSwitch: KeyAction? = null,
+        /**
+         * A vowel key's other flicks (left, up, right, down): the punctuation and symbols
+         * (U → 。〜, …), fired as plain flicks where [flicks] has no consonant.
+         */
+        val plain: List<KeyAction?> = NO_ACTIONS,
     ) {
         val centerX: Float get() = (area.left + area.right) / 2f
         val centerY: Float get() = (area.top + area.bottom) / 2f
@@ -124,6 +140,9 @@ class StrokeEngine(
     private class Point(val time: Long, val x: Float, val y: Float)
 
     private val start = cells[origin]
+
+    /** The stroke starts on a vowel key (A I U with c X Q v, design §16): strokes only from a latched flick consonant. */
+    private val vowelOrigin = start.role == ArteRole.VOWEL
 
     /** The cell straight above the key (S → K), or -1; only for a key with an up switch. */
     private val above: Int = if (start.upSwitch == null) {
@@ -214,6 +233,14 @@ class StrokeEngine(
     val switchPending: Boolean get() = switchAt(x, y, romaji())
 
     /**
+     * A vowel key without a latched flick consonant, out of the tap zone: the touch is a
+     * plain flick, decided like KeyboardView's own flicks (4-way, |dx| ≥ |dy| = sideways,
+     * where the finger is now). The direction (Key.LEFT..Key.DOWN), or -1.
+     */
+    val plainDirection: Int
+        get() = if (vowelOrigin && latchedFlick < 0 && !inTapZone) fourWay(x - downX, y - downY) else -1
+
+    /**
      * Whether [index] may come next after the registered elements (a target of this
      * stroke). Phase 1 (nothing registered): the vowels, and Y unless the stroke
      * started on Y.
@@ -234,6 +261,7 @@ class StrokeEngine(
     /** The romaji a release now would send (without the release-time undo). */
     fun romaji(): String = when {
         inTapZone && !originOpen() -> start.letter.toString()
+        plainDirection >= 0 -> plainResult(plainDirection).romaji
         !canStroke || inCancelZone() -> consonant.toString()
         else -> romajiOf(registered, target)
     }
@@ -313,6 +341,8 @@ class StrokeEngine(
      */
     fun release(time: Long?): Result {
         if (time != null) checkTimeouts(time)
+        // A vowel key's plain flick (。〜 …, or c X Q v alone after leaving the key another way).
+        plainDirection.takeIf { it >= 0 }?.let { return plainResult(it) }
         val undone = if (time != null) undoSlip(time) else null
         val romaji = when {
             inTapZone && !originOpen() -> start.letter.toString()
@@ -334,7 +364,26 @@ class StrokeEngine(
             ((if (inTapZone) 1L else 0L) shl 16) or
             ((if (leftOrigin) 1L else 0L) shl 17) or
             ((if (switchPending) 1L else 0L) shl 18) or
-            (elementsVersion.toLong() shl 19)
+            ((plainDirection + 1).toLong() shl 19) or
+            (elementsVersion.toLong() shl 22)
+
+    /** The plain 4-way flick direction of a movement (KeyboardView's rule for flicks). */
+    private fun fourWay(dx: Float, dy: Float): Int = when {
+        abs(dx) >= abs(dy) -> if (dx < 0) Key.LEFT else Key.RIGHT
+        else -> if (dy < 0) Key.UP else Key.DOWN
+    }
+
+    /**
+     * What a vowel key's plain flick toward [direction] enters, exactly as before
+     * strokes from vowel keys: the punctuation / symbol there, else the flick
+     * consonant there alone ("x"), else the vowel (a direction without a flick falls
+     * back to the key).
+     */
+    private fun plainResult(direction: Int): Result {
+        start.plain.getOrNull(direction)?.let { return Result("", it) }
+        val letter = (start.flicks.getOrNull(direction) ?: start.letter).toString()
+        return Result(letter, actionFor(letter))
+    }
 
     private fun vowelCount(list: List<Int>): Int = list.count { cells[it].role == ArteRole.VOWEL }
 
@@ -346,6 +395,9 @@ class StrokeEngine(
     /** Whether [index] may follow [list] (design §6.1). */
     private fun isNext(index: Int, list: List<Int>): Boolean {
         if (isTerminal(list)) return false
+        // A vowel key strokes only from a latched flick consonant (c X Q v), and its own
+        // cell becomes a target once the finger has left it (A → X → back to A = xa).
+        if (vowelOrigin && (latchedFlick < 0 || (index == origin && !leftOrigin))) return false
         val cell = cells[index]
         val firstVowel = list.firstOrNull { cells[it].role == ArteRole.VOWEL }
         return when (cell.role) {
@@ -354,7 +406,8 @@ class StrokeEngine(
                 else -> index != firstVowel &&
                     ArteLayout.isVowelPairAfterConsonant(cells[firstVowel].letter, cell.letter)
             }
-            ArteRole.Y -> index != origin && start.role != ArteRole.Y && list.isEmpty()
+            ArteRole.Y -> index != origin && start.role != ArteRole.Y && list.isEmpty() &&
+                consonant !in ArteLayout.CONSONANTS_WITHOUT_Y
             ArteRole.CONSONANT -> cell.isN && firstVowel != null
         }
     }
@@ -441,6 +494,18 @@ class StrokeEngine(
 
     /** Latches (or moves the latch to) the flick the finger heads for, if any. */
     private fun classify(dx: Float, dy: Float) {
+        if (vowelOrigin) {
+            // The plain 4-way rule, so the vowel keys' punctuation flicks stay as they
+            // were: a consonant direction latches it, a punctuation / symbol direction
+            // turns the touch back into a plain flick, a direction without a flick keeps
+            // the latch (on the way to a vowel, like the consonant keys).
+            val direction = fourWay(dx, dy)
+            when {
+                start.flicks.getOrNull(direction) != null -> latchedFlick = direction
+                start.plain.getOrNull(direction) != null -> latchedFlick = -1
+            }
+            return
+        }
         val angle = TurnEngine.angleOf(dx, dy)
         var best = -1
         var bestDiff = Float.MAX_VALUE
@@ -637,6 +702,7 @@ class StrokeEngine(
 
     companion object {
         private val NO_FLICKS: List<Char?> = listOf(null, null, null, null)
+        private val NO_ACTIONS: List<KeyAction?> = listOf(null, null, null, null)
 
         /** The vowels a Y goes on to (や ゆ よ); before others it is dropped (design §6.1). */
         private const val Y_VOWELS = "auo"
