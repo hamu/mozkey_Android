@@ -1,0 +1,812 @@
+package org.mozkey.inputmethod.keyboard
+
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.min
+
+/**
+ * アルテ word stroke recognizer (design §17, stage W1): a whole word in one stroke
+ * (きょうと = K → Y → O → U → T → O), chosen in the settings instead of the syllable
+ * swipe of [StrokeEngine] ("なぞり入力: 単語"). [StrokeEngine] itself is not changed;
+ * this class shares its [StrokeEngine.Cell], [StrokeEngine.Thresholds], geometry
+ * constants and the corner tracking rule, and is plain Kotlin as well (unit tested
+ * with synthetic paths).
+ *
+ * The letters collected are sent once on release (decision 1), as one
+ * [KeyAction.MozcSequence], so Mozc reads them like typed romaji.
+ *
+ * Rules (owner's decisions of §17.8, all as recommended):
+ *  - The first letter ([items] [0], the head): the key the touch starts on, or the
+ *    flick consonant latched on it exactly as in [StrokeEngine] (K → right = G, Y → L,
+ *    the vowel keys' c X Q v). A vowel key (A I U E O) starts a word with its vowel
+ *    when the finger heads anywhere but a punctuation / symbol flick (decision 7, see
+ *    [classifyVowel]); the bottom-row sideways flicks (U → E = 。 …) stay punctuation.
+ *    Released in the tap zone before leaving the key = the tap (the key's own letter).
+ *  - Every cell (consonants, Y, vowels, N) is registered by a corner, with no limit on
+ *    the number of letters. The pivot of the corner only has to be in the cell (grown
+ *    by its exit margin), not in its core (decision 12): fast strokes cut the corners.
+ *    Cells crossed in a straight line are not registered. A corner in the cell just
+ *    registered (same letter) is ignored: the same letter twice is made by resting.
+ *  - Y is registered when the finger enters its core, and dropped when the path went
+ *    straight through it ([StrokeEngine.Y_PASS_DEG], unless the finger rested there),
+ *    when no A / U / O follows it, or after Q (no "qy" rows); as the last letter it
+ *    stays only right after the first consonant (K → Y = "ky", as in the syllable mode).
+ *  - Resting (decision 2): while the finger stays within [StrokeEngine.REST_RADIUS_DP]
+ *    in a cell, every [WORD_DWELL_MS] adds one to that cell's count. The count of a
+ *    visit is max(automatic, rested): automatic is 1 for a corner or the release cell.
+ *    きゅう = K → Y → U, rest on U until 2; がっこう = G … K (rest: 2) → O → U; けんさ =
+ *    rest on N on the straight line E → N → S. Not on the first visit of the key the
+ *    stroke started on (a finger that rests before moving should not double it).
+ *  - The last letter is the cell the finger lifts in (core entry, kept within the exit
+ *    margin). Consonants (other than N) at the end are not sent (decision 5), so every
+ *    stroke is complete on its own; the first letter alone is still sent (K → S = "k",
+ *    as decision 4 of the syllable mode).
+ *  - N (decision 3, standard romaji): "n" for each N in the middle (n + vowel / Y =
+ *    な行 / にゃ行, n + consonant = ん); at the end the run of n is made even ("nn"), so
+ *    ん is complete. ん before a vowel / Y = rest on N until 2; before な行 = 3.
+ *  - Released [CANCEL_DISTANCE_FACTOR] × the cell width (about half a function key)
+ *    or more outside the 12 keys (function columns, above / below), after the stroke
+ *    went to another cell or registered a letter: nothing is sent (decision 4). Short
+ *    of that distance the cell the finger left the 12 keys from stays the last letter
+ *    (an overshoot). A long flick straight out of the key (K → up = F) is still the flick.
+ *  - Going back to the key it started on cancels nothing (decision 6: ここ, かく).
+ *  - S → K / S → up (the 10-key, Phase 3) works as before when nothing was registered.
+ *
+ * Not in W1 (design §17.8): flick consonants in the middle of a word (W2 / W3), ー,
+ * undoing the last stroke with ⌫ (W4).
+ */
+class WordStrokeEngine(
+    private val cells: List<StrokeEngine.Cell>,
+    private val origin: Int,
+    private val thresholds: StrokeEngine.Thresholds,
+) {
+
+    /** One letter of the word: [cell] typed [count] times as [letter]. */
+    class Element(val id: Int, val cell: Int, val letter: Char, val count: Int, val rested: Boolean) {
+        fun with(count: Int = this.count, rested: Boolean = this.rested, letter: Char = this.letter) =
+            Element(id, cell, letter, count, rested)
+    }
+
+    /** What a release enters; [action] is null when the stroke was cancelled (nothing is sent). */
+    class Result(val romaji: String, val action: KeyAction?)
+
+    private class Change(
+        val time: Long,
+        val previousCurrent: Int,
+        val previousVisit: Int,
+        val previousItems: List<Element>,
+    )
+
+    private class Point(val time: Long, val x: Float, val y: Float)
+
+    private val start = cells[origin]
+    private val vowelOrigin = start.role == ArteRole.VOWEL
+
+    /** The 12-key area (the union of the cells). */
+    private val areaLeft = cells.minOf { it.area.left }
+    private val areaTop = cells.minOf { it.area.top }
+    private val areaRight = cells.maxOf { it.area.right }
+    private val areaBottom = cells.maxOf { it.area.bottom }
+    private val cancelDistance = CANCEL_DISTANCE_FACTOR * cells.map { it.width }.average().toFloat()
+
+    /** The cell straight above the key (S → K), or -1; only for a key with an up switch. */
+    private val above: Int = if (start.upSwitch == null) {
+        -1
+    } else {
+        cells.indices
+            .filter { cells[it].centerY < start.centerY && abs(cells[it].centerX - start.centerX) < start.width / 2f }
+            .maxByOrNull { cells[it].centerY } ?: -1
+    }
+
+    private var downX = 0f
+    private var downY = 0f
+
+    var x = 0f
+        private set
+    var y = 0f
+        private set
+
+    /** The latched flick (Key.LEFT..Key.DOWN), or -1. */
+    var latchedFlick = -1
+        private set
+
+    /** A vowel key's touch is a plain flick (punctuation / symbol), not a word. */
+    private var plain = false
+
+    var inTapZone = true
+        private set
+    private var tapZoneSince = 0L
+
+    /** True once the finger has left the key it started on. */
+    var leftOrigin = false
+        private set
+
+    /** The cell under the finger (the last letter if it lifts now), or -1. The key itself until [leftOrigin]. */
+    var current = -1
+        private set
+
+    /** The id of the element that belongs to the current visit of [current], or -1. */
+    private var visit = -1
+
+    /** Rest counts of the current visit. */
+    private var visitDwell = 0
+    private var restSince = 0L
+    private var restX = 0f
+    private var restY = 0f
+    private var restCounted = 0
+
+    /** The finger has been on a cell other than the key it started on. */
+    private var visitedOther = false
+
+    private val list = ArrayList<Element>()
+    private var nextId = 0
+
+    /** The letters so far, the first letter (head) included, without the release cell. */
+    val items: List<Element> get() = list
+
+    /** Bumped on every change of [items]. */
+    var itemsVersion = 0
+        private set
+
+    /** Counts registrations and rest increments (the view's feedback). */
+    var registrations = 0
+        private set
+
+    private val changes = ArrayList<Change>()
+    private val recent = ArrayDeque<Point>()
+
+    // Corner tracking (StrokeEngine's rule).
+    private var segmentX = 0f
+    private var segmentY = 0f
+    private var pivotX = 0f
+    private var pivotY = 0f
+    private var headingX = 0f
+    private var headingY = 0f
+    private var hasHeading = false
+
+    // Straight passes through a Y registered on entry.
+    private var yId = -1
+    private var yCell = -1
+    private var yDeepInset = 0f
+    private var yDeepX = 0f
+    private var yDeepY = 0f
+    private var ySegmentX = 0f
+    private var ySegmentY = 0f
+
+    init {
+        list.add(Element(nextId++, origin, start.letter, 1, false))
+        current = origin
+        visit = list[0].id
+    }
+
+    /** The first letter: the latched flick consonant, else the key's own letter. */
+    val consonant: Char get() = (if (latchedFlick >= 0) start.flicks[latchedFlick] else null) ?: start.letter
+
+    val atRest: Boolean get() = inTapZone && latchedFlick < 0 && !leftOrigin
+
+    /** A vowel key's plain flick: the direction (Key.LEFT..Key.DOWN) as the plain rule reads it now, or -1. */
+    val plainDirection: Int
+        get() = if (plain && !inTapZone) fourWay(x - downX, y - downY) else -1
+
+    /** A release now would fire the key's up switch (S → K: the 10-key). */
+    val switchPending: Boolean
+        get() = list.size == 1 && switchAt(x, y)
+
+    /** A release now would send nothing (outside the 12 keys, design §17.6). */
+    val cancelPending: Boolean
+        get() = !plain && cancelAt(x, y, list) && !switchPending
+
+    /** The romaji a release now would send. */
+    fun romaji(): String = when {
+        inTapZone && !leftOrigin -> start.letter.toString()
+        plainDirection >= 0 -> plainResult(plainDirection).romaji
+        cancelPending -> ""
+        else -> romajiOf(list, current, visit)
+    }
+
+    /** The romaji of the letters registered so far, without the release cell (the fixed part of the guide). */
+    fun registeredRomaji(): String = if (inTapZone && !leftOrigin) start.letter.toString() else romajiOf(list, -1, -1)
+
+    /**
+     * The target map of the guide (design §17.5-3): while the letters end in
+     * consonants (the syllable being made), each vowel cell → what that syllable would
+     * become there ("ta" … "to"; the first consonant also Y → "ky"). Empty after a vowel.
+     */
+    fun syllableMap(): List<Pair<Int, String>> {
+        if (plain) return emptyList()
+        // Registered letters only: a consonant crossed on the way does not change the map.
+        val items: List<Element> = list
+        val raw = rawLetters(items)
+        val cluster = raw.takeLastWhile { it !in VOWELS }
+        if (cluster.isEmpty()) return emptyList()
+        val base = RomajiComposer.compose(raw.dropLast(cluster.length))
+        val out = ArrayList<Pair<Int, String>>()
+        for (i in cells.indices) {
+            val cell = cells[i]
+            val vowel = cell.role == ArteRole.VOWEL
+            val yAfterFirst = cell.role == ArteRole.Y && items.size == 1 && start.role != ArteRole.Y &&
+                consonant !in ArteLayout.CONSONANTS_WITHOUT_Y
+            if (!vowel && !yAfterFirst) continue
+            if (vowel && i == origin && !leftOrigin) continue
+            val full = RomajiComposer.compose(romajiOf(items + Element(-1, i, cell.letter, 1, false), i, -2))
+            out.add(i to if (full.startsWith(base)) full.substring(base.length) else full)
+        }
+        return out
+    }
+
+    /**
+     * How far the current rest is toward the next count (0..1), or -1 when resting
+     * does not count here (for the guide's ring).
+     */
+    fun restProgress(time: Long): Float {
+        if (!countsRest()) return -1f
+        val elapsed = time - restSince - restCounted * WORD_DWELL_MS
+        return (elapsed.toFloat() / WORD_DWELL_MS).coerceIn(0f, 1f)
+    }
+
+    fun down(x: Float, y: Float, time: Long) {
+        downX = x
+        downY = y
+        this.x = x
+        this.y = y
+        tapZoneSince = time
+        resetRest(time)
+        restX = x
+        restY = y
+        recent.addLast(Point(time, x, y))
+        segmentX = x
+        segmentY = y
+        pivotX = x
+        pivotY = y
+    }
+
+    /** Returns true when the state shown by the guide changed. */
+    fun move(x: Float, y: Float, time: Long): Boolean {
+        val before = snapshot()
+        checkTimeouts(time)
+        this.x = x
+        this.y = y
+        recent.addLast(Point(time, x, y))
+        while (recent.size > 2 && recent[1].time < time - HISTORY_MS) recent.removeFirst()
+
+        val dx = x - downX
+        val dy = y - downY
+        val inZone = abs(dx) < thresholds.flick && abs(dy) < thresholds.flick
+        if (inZone && !inTapZone) tapZoneSince = time
+        inTapZone = inZone
+        if (!inZone && !leftOrigin) {
+            if (vowelOrigin) classifyVowel(dx, dy) else classify(dx, dy)
+            setHead()
+        }
+        if (!leftOrigin && !inHold(origin, x, y)) leftOrigin = true
+        trackCorner(x, y, time)
+        trackY(x, y, time)
+        updateCurrent(time)
+        if (hypot(x - restX, y - restY) > StrokeEngine.REST_RADIUS_DP * thresholds.density) {
+            resetRest(time)
+            restX = x
+            restY = y
+        }
+        return snapshot() != before
+    }
+
+    /** Applies the timeouts (unlatch, rest counts) while the finger does not move. */
+    fun tick(time: Long): Boolean {
+        val before = snapshot()
+        checkTimeouts(time)
+        return snapshot() != before
+    }
+
+    /** When [tick] could next change something, or null. */
+    fun nextDeadline(): Long? {
+        var deadline: Long? = null
+        fun add(d: Long) {
+            deadline = deadline?.let { minOf(it, d) } ?: d
+        }
+        if (latchedFlick >= 0 && inTapZone && !leftOrigin) {
+            add(maxOf(restSince, tapZoneSince) + StrokeEngine.UNLATCH_DWELL_MS)
+        }
+        if (countsRest()) add(restSince + (restCounted + 1) * WORD_DWELL_MS)
+        return deadline
+    }
+
+    /** The finger lifted at [time]; null when another finger commits this touch. */
+    fun release(time: Long?): Result {
+        if (time != null) checkTimeouts(time)
+        plainDirection.takeIf { it >= 0 }?.let { return plainResult(it) }
+        if (inTapZone && !leftOrigin) {
+            val tap = start.letter.toString()
+            return Result(tap, StrokeEngine.actionFor(tap))
+        }
+        val undone = if (time != null) undoSlip(time) else null
+        val items = undone?.previousItems ?: list
+        val cell = undone?.previousCurrent ?: current
+        val visitId = undone?.previousVisit ?: visit
+        val switch = start.upSwitch
+        if (switch != null && items.size == 1 && switchAt(x, y)) return Result("", switch)
+        if (undone == null && cancelAt(x, y, items)) return Result("", null)
+        val romaji = romajiOf(items, cell, visitId)
+        return Result(romaji, StrokeEngine.actionFor(romaji))
+    }
+
+    // ------------------------------------------------------------------ internals
+
+    private fun snapshot(): Long =
+        (latchedFlick + 1).toLong() or
+            ((current + 1).toLong() shl 8) or
+            ((if (inTapZone) 1L else 0L) shl 16) or
+            ((if (leftOrigin) 1L else 0L) shl 17) or
+            ((if (switchPending) 1L else 0L) shl 18) or
+            ((plainDirection + 1).toLong() shl 19) or
+            ((if (cancelPending) 1L else 0L) shl 22) or
+            (itemsVersion.toLong() shl 23)
+
+    private fun fourWay(dx: Float, dy: Float): Int = when {
+        abs(dx) >= abs(dy) -> if (dx < 0) Key.LEFT else Key.RIGHT
+        else -> if (dy < 0) Key.UP else Key.DOWN
+    }
+
+    /** A vowel key's plain flick toward [direction], as before: the symbol, else the flick consonant alone, else the vowel. */
+    private fun plainResult(direction: Int): Result {
+        start.plain.getOrNull(direction)?.let { return Result("", it) }
+        val letter = (start.flicks.getOrNull(direction) ?: start.letter).toString()
+        return Result(letter, StrokeEngine.actionFor(letter))
+    }
+
+    /** The head follows the latch while the finger is on the key. */
+    private fun setHead() {
+        val letter = if (vowelOrigin && latchedFlick < 0) start.letter else consonant
+        if (list[0].letter != letter) {
+            list[0] = list[0].with(letter = letter)
+            itemsVersion++
+        }
+    }
+
+    /**
+     * The targets of the first letter's latch rule, as in the syllable mode: the vowels
+     * and Y (a straight stroke toward them never latches a flick, design §12).
+     */
+    private fun latchTarget(i: Int): Boolean {
+        val c = cells[i]
+        return when (c.role) {
+            ArteRole.VOWEL -> true
+            ArteRole.Y -> i != origin && start.role != ArteRole.Y
+            ArteRole.CONSONANT -> false
+        }
+    }
+
+    /** [StrokeEngine]'s latch for consonant keys and Y. */
+    private fun classify(dx: Float, dy: Float) {
+        val angle = TurnEngine.angleOf(dx, dy)
+        var best = -1
+        var bestDiff = Float.MAX_VALUE
+        for (dir in Key.LEFT..Key.DOWN) {
+            if (start.flicks.getOrNull(dir) == null) continue
+            val diff = TurnEngine.angleDiff(angle, Dir8.ofFlick(dir).angle)
+            if (diff <= StrokeEngine.FLICK_HALF_DEG && diff < bestDiff) {
+                best = dir
+                bestDiff = diff
+            }
+        }
+        if (best < 0) return
+        for (i in cells.indices) {
+            if (!latchTarget(i)) continue
+            val c = cells[i]
+            if (TurnEngine.angleDiff(angle, TurnEngine.angleOf(c.centerX - downX, c.centerY - downY)) <= bestDiff) return
+        }
+        // Moving the latch (G → F) needs the finger to head that way too: R → W, then on
+        // toward A passes "up" from the touch-down point on its way, and must stay W.
+        if (latchedFlick >= 0 && best != latchedFlick && hasHeading &&
+            TurnEngine.angleDiff(TurnEngine.angleOf(headingX, headingY), Dir8.ofFlick(best).angle) > StrokeEngine.FLICK_HALF_DEG
+        ) {
+            return
+        }
+        latchedFlick = best
+    }
+
+    /**
+     * A vowel key (decision 7): the nearest flick direction (consonant c X Q v, or a
+     * punctuation / symbol flick) within its 4-way sector wins unless the finger heads
+     * at least as much toward a neighboring cell in another row (E → I, U → N: the
+     * word). The cells of the key's own row are not counted, so the bottom-row sideways
+     * flicks (U → E = 。, E → O = 、 …) stay punctuation. A direction without a flick
+     * starts the word; moving toward a cell never removes a latched consonant.
+     */
+    private fun classifyVowel(dx: Float, dy: Float) {
+        val angle = TurnEngine.angleOf(dx, dy)
+        var best = -1
+        var bestDiff = Float.MAX_VALUE
+        for (dir in Key.LEFT..Key.DOWN) {
+            if (start.flicks.getOrNull(dir) == null && start.plain.getOrNull(dir) == null) continue
+            val diff = TurnEngine.angleDiff(angle, Dir8.ofFlick(dir).angle)
+            if (diff <= StrokeEngine.FLICK_HALF_DEG && diff < bestDiff) {
+                best = dir
+                bestDiff = diff
+            }
+        }
+        val vetoed = best >= 0 && cells.indices.any { i ->
+            val c = cells[i]
+            i != origin &&
+                abs(c.centerY - start.centerY) >= start.height / 2f &&
+                abs(c.centerY - start.centerY) < start.height * 1.5f &&
+                abs(c.centerX - start.centerX) < start.width * 1.5f &&
+                TurnEngine.angleDiff(angle, TurnEngine.angleOf(c.centerX - downX, c.centerY - downY)) <= bestDiff
+        }
+        when {
+            best < 0 || vetoed -> plain = false
+            start.flicks.getOrNull(best) != null -> {
+                latchedFlick = best
+                plain = false
+            }
+            else -> {
+                latchedFlick = -1
+                plain = true
+            }
+        }
+    }
+
+    private fun countsRest(): Boolean = !plain && leftOrigin && current >= 0 && inHold(current, x, y)
+
+    private fun resetRest(time: Long) {
+        restSince = time
+        restCounted = 0
+    }
+
+    private fun checkTimeouts(time: Long) {
+        if (latchedFlick >= 0 && inTapZone && !leftOrigin &&
+            time - maxOf(restSince, tapZoneSince) >= StrokeEngine.UNLATCH_DWELL_MS
+        ) {
+            latchedFlick = -1
+            setHead()
+        }
+        if (countsRest()) {
+            val n = ((time - restSince) / WORD_DWELL_MS).toInt()
+            while (restCounted < n) {
+                restCounted++
+                visitDwell++
+                rest(time)
+            }
+        }
+    }
+
+    /** One more rest count on the current visit. The finger stopped: the next segment starts here. */
+    private fun rest(time: Long) {
+        segmentX = x
+        segmentY = y
+        pivotX = x
+        pivotY = y
+        hasHeading = false
+        val index = list.indexOfFirst { it.id == visit }
+        if (index >= 0) {
+            val e = list[index]
+            if (visitDwell > e.count || !e.rested) {
+                record(time)
+                list[index] = e.with(count = maxOf(e.count, visitDwell), rested = true)
+                itemsVersion++
+                if (visitDwell > e.count) registrations++
+            }
+        } else {
+            record(time)
+            val e = Element(nextId++, current, cells[current].letter, visitDwell, true)
+            list.add(e)
+            visit = e.id
+            itemsVersion++
+            registrations++
+        }
+    }
+
+    private fun record(time: Long) {
+        changes.add(Change(time, current, visit, list.toList()))
+    }
+
+    /** The last letter is [cell] typed as its own letter (a repeat needs resting). */
+    private fun isRepeat(items: List<Element>, cell: Int): Boolean {
+        val last = items.last()
+        return last.cell == cell && last.letter == cells[cell].letter
+    }
+
+    private fun updateCurrent(time: Long) {
+        if (!leftOrigin || plain) return
+        val entered = cells.indices.firstOrNull { it != current && inCore(it, x, y) }
+        var next = current
+        if (entered != null) {
+            next = entered
+        } else if (current >= 0 && !inHold(current, x, y) && outside(x, y) <= 0f) {
+            // Outside the 12 keys the cell the finger left them from stays the last
+            // letter (an overshoot past A I U, H T R, O … still enters the word, short
+            // of the cancel distance, design §17.6).
+            next = -1
+        }
+        if (next == current) return
+        record(time)
+        current = next
+        visitDwell = 0
+        resetRest(time)
+        restX = x
+        restY = y
+        visit = -1
+        if (next < 0) return
+        if (next != origin) visitedOther = true
+        if (isRepeat(list, next)) {
+            // Back on the cell just registered: the same visit as far as counts go.
+            visit = list.last().id
+            return
+        }
+        if (cells[next].role == ArteRole.Y) {
+            // Y counts on entry (design §6.2, §17.2.1); trackY / romajiOf drop it when it leads nowhere.
+            val e = Element(nextId++, next, 'y', 1, false)
+            list.add(e)
+            visit = e.id
+            itemsVersion++
+            registrations++
+            yId = e.id
+            yCell = next
+            yDeepInset = cells[next].area.inset(x, y)
+            yDeepX = x
+            yDeepY = y
+            ySegmentX = segmentX
+            ySegmentY = segmentY
+        }
+    }
+
+    /** StrokeEngine's corner tracking: segments with a pivot; a corner at [CORNER_DEG] or more. */
+    private fun trackCorner(x: Float, y: Float, time: Long) {
+        val noise = StrokeEngine.NOISE_DP * thresholds.density
+        if (!hasHeading) {
+            val length = hypot(x - segmentX, y - segmentY)
+            if (length >= noise) {
+                pivotX = x
+                pivotY = y
+                headingX = (x - segmentX) / length
+                headingY = (y - segmentY) / length
+                hasHeading = true
+            }
+            return
+        }
+        val wx = x - pivotX
+        val wy = y - pivotY
+        val w = hypot(wx, wy)
+        if (w == 0f) return
+        if ((wx * headingX + wy * headingY) / w > COS_CORNER) {
+            pivotX = x
+            pivotY = y
+            val length = hypot(pivotX - segmentX, pivotY - segmentY)
+            if (length >= noise) {
+                headingX = (pivotX - segmentX) / length
+                headingY = (pivotY - segmentY) / length
+            }
+            return
+        }
+        if (w >= thresholds.turn) {
+            val cornerX = pivotX
+            val cornerY = pivotY
+            segmentX = cornerX
+            segmentY = cornerY
+            pivotX = x
+            pivotY = y
+            headingX = wx / w
+            headingY = wy / w
+            corner(cornerX, cornerY, time)
+        }
+    }
+
+    /** A corner at ([px], [py]): registers the cell there (cell-wide, decision 12). */
+    private fun corner(px: Float, py: Float, time: Long) {
+        if (plain || !leftOrigin) return
+        val cell = pivotCell(px, py)
+        if (cell < 0) return
+        // The turn at the end of the first letter's flick (K → G, which on narrow keys
+        // reaches into H, then on to a vowel) is no letter: the cell next to the key in
+        // the flick's direction is always a consonant, and "gh", "jt" … spell nothing.
+        if (list.size == 1 && latchedFlick >= 0 && cell == latchNeighbor()) return
+        if (isRepeat(list, cell)) {
+            if (cell == current && visit < 0) visit = list.last().id
+            return
+        }
+        val visitIndex = list.indexOfFirst { it.id == visit }
+        // The visit already has its letter (a Y on entry, a rest): kept, max rule.
+        if (cell == current && visitIndex >= 0) return
+        record(time)
+        val e = Element(nextId++, cell, cells[cell].letter, 1, false)
+        if (cell == current) {
+            list.add(e)
+            visit = e.id
+        } else if (visitIndex >= 0) {
+            // Found late, after the finger reached the next cell: before that cell's letter.
+            list.add(visitIndex, e)
+        } else {
+            list.add(e)
+        }
+        itemsVersion++
+        registrations++
+    }
+
+    /** The cell holding a pivot: inside a cell grown by its exit margin (the deepest), or -1. */
+    private fun pivotCell(px: Float, py: Float): Int {
+        var best = -1
+        var bestInset = -Float.MAX_VALUE
+        for (i in cells.indices) {
+            val inset = cells[i].area.inset(px, py)
+            if (inset >= -exitMargin(cells[i]) && inset > bestInset) {
+                best = i
+                bestInset = inset
+            }
+        }
+        return best
+    }
+
+    /** The cell next to the key in the direction of the latched flick, or -1. */
+    private fun latchNeighbor(): Int {
+        if (latchedFlick < 0) return -1
+        val d = Dir8.ofFlick(latchedFlick)
+        val tx = start.centerX + d.dx * start.width
+        val ty = start.centerY + d.dy * start.height
+        return cells.indices.firstOrNull { cells[it].area.inset(tx, ty) >= 0f } ?: -1
+    }
+
+    /** Drops a Y registered on entry that the path went straight through, once the finger has left it. */
+    private fun trackY(x: Float, y: Float, time: Long) {
+        if (yId < 0) return
+        val index = list.indexOfFirst { it.id == yId }
+        if (index < 0) {
+            yId = -1
+            return
+        }
+        if (inHold(yCell, x, y)) {
+            val inset = cells[yCell].area.inset(x, y)
+            if (inset > yDeepInset) {
+                yDeepInset = inset
+                yDeepX = x
+                yDeepY = y
+            }
+            return
+        }
+        val dropped = yId
+        yId = -1
+        if (list[index].rested) return
+        val noise = StrokeEngine.NOISE_DP * thresholds.density
+        if (hypot(yDeepX - ySegmentX, yDeepY - ySegmentY) < noise || hypot(x - yDeepX, y - yDeepY) < noise) return
+        val bend = TurnEngine.angleDiff(
+            TurnEngine.angleOf(yDeepX - ySegmentX, yDeepY - ySegmentY),
+            TurnEngine.angleOf(x - yDeepX, y - yDeepY),
+        )
+        if (bend < StrokeEngine.Y_PASS_DEG) {
+            record(time)
+            list.removeAt(index)
+            if (visit == dropped) visit = -1
+            itemsVersion++
+        }
+    }
+
+    /** The letters as typed, without the Y rules or the closing (for the guide's syllable map). */
+    private fun rawLetters(items: List<Element>): String {
+        val out = StringBuilder()
+        for (e in items) repeat(e.count) { out.append(e.letter) }
+        return out.toString()
+    }
+
+    /**
+     * What [items] send with the finger lifting on [cell] ([visitId]: the element of
+     * that visit, -1 when it has none; -2 when [items] already end with it).
+     */
+    private fun romajiOf(items: List<Element>, cell: Int, visitId: Int): String {
+        val seq = ArrayList(items)
+        var releaseId = if (visitId >= 0) visitId else -1
+        if (cell >= 0 && leftOrigin && visitId == -1 && !isRepeat(items, cell)) {
+            val e = Element(-1, cell, cells[cell].letter, 1, false)
+            seq.add(e)
+            releaseId = e.id
+        } else if (visitId == -2) {
+            releaseId = seq.last().id
+        }
+        // Y: before A / U / O only (not after Q); at the end only right after the first consonant.
+        var p = 1
+        while (p < seq.size) {
+            val e = seq[p]
+            if (cells[e.cell].role != ArteRole.Y) {
+                p++
+                continue
+            }
+            val next = seq.getOrNull(p + 1)
+            val prev = seq[p - 1]
+            val keep = prev.letter !in ArteLayout.CONSONANTS_WITHOUT_Y && if (next == null) {
+                p == 1 && e.id == releaseId && prev.letter !in VOWELS && start.role != ArteRole.Y
+            } else {
+                cells[next.cell].role == ArteRole.VOWEL && next.letter in Y_VOWELS
+            }
+            if (keep) p++ else seq.removeAt(p)
+        }
+        // Closing: no consonant other than N at the end (the first letter stays).
+        while (seq.size > 1) {
+            val last = cells[seq.last().cell]
+            if (last.role == ArteRole.CONSONANT && !last.isN) {
+                seq.removeAt(seq.size - 1)
+            } else if (last.isN && seq[seq.size - 2].letter !in VOWELS && seq[seq.size - 2].letter != 'n') {
+                // N right after another consonant is no ん ("kn").
+                seq.removeAt(seq.size - 1)
+            } else {
+                break
+            }
+        }
+        val out = StringBuilder()
+        for ((i, e) in seq.withIndex()) {
+            // Y → I is a plain い (owner's check of 2026-12-18, as in the syllable mode).
+            if (i == 0 && e.letter == 'y' && seq.size > 1 && seq[1].letter == 'i') continue
+            repeat(e.count) { out.append(e.letter) }
+        }
+        if (seq.size > 1 && cells[seq.last().cell].isN) {
+            // ん at the end: an even run of n.
+            val run = out.length - out.trimEnd('n').length
+            if (run % 2 == 1) out.append('n')
+        }
+        return out.toString()
+    }
+
+    /** Released here with [items], nothing is sent: far enough outside the 12 keys after a real stroke. */
+    private fun cancelAt(x: Float, y: Float, items: List<Element>): Boolean {
+        if (!leftOrigin || plain) return false
+        if (!visitedOther && items.size == 1) return false
+        return outside(x, y) >= cancelDistance
+    }
+
+    /** How far ([x], [y]) is outside the 12-key area (≤ 0 inside). */
+    private fun outside(x: Float, y: Float): Float = maxOf(areaLeft - x, x - areaRight, areaTop - y, y - areaBottom)
+
+    /** [StrokeEngine]'s up switch (S → K), in place of the first letter alone. */
+    private fun switchAt(x: Float, y: Float): Boolean {
+        if (start.upSwitch == null || latchedFlick >= 0 || inTapZone) return false
+        var onAbove = false
+        if (above >= 0) {
+            val a = cells[above].area
+            if (inCore(above, x, y) || (x >= a.left && x <= a.right && y < a.top)) return true
+            onAbove = a.inset(x, y) >= 0f
+        }
+        if (!onAbove && !inHold(origin, x, y)) return false
+        val angle = TurnEngine.angleOf(x - downX, y - downY)
+        val up = TurnEngine.angleDiff(angle, Dir8.N.angle)
+        if (up > StrokeEngine.SWITCH_HALF_DEG) return false
+        for (i in cells.indices) {
+            if (!latchTarget(i)) continue
+            val c = cells[i]
+            if (TurnEngine.angleDiff(angle, TurnEngine.angleOf(c.centerX - downX, c.centerY - downY)) <= up) return false
+        }
+        return true
+    }
+
+    /** As [StrokeEngine]: the state 40 ms before the release when the changes since were a slip off a cell. */
+    private fun undoSlip(releaseTime: Long): Change? {
+        val limit = releaseTime - StrokeEngine.RELEASE_IGNORE_MS
+        val first = changes.firstOrNull { it.time > limit } ?: return null
+        if (first.previousCurrent < 0) return null
+        val then = recent.lastOrNull { it.time <= limit } ?: recent.first()
+        return if (hypot(x - then.x, y - then.y) < thresholds.flick) first else null
+    }
+
+    private fun enterInset(c: StrokeEngine.Cell): Float =
+        (StrokeEngine.ENTER_INSET_FACTOR * min(c.width, c.height))
+            .coerceIn(StrokeEngine.MIN_ENTER_INSET_DP * thresholds.density, StrokeEngine.MAX_ENTER_INSET_DP * thresholds.density)
+
+    private fun exitMargin(c: StrokeEngine.Cell): Float =
+        (StrokeEngine.EXIT_MARGIN_FACTOR * min(c.width, c.height))
+            .coerceIn(StrokeEngine.MIN_EXIT_MARGIN_DP * thresholds.density, StrokeEngine.MAX_EXIT_MARGIN_DP * thresholds.density)
+
+    private fun inCore(i: Int, x: Float, y: Float): Boolean = cells[i].area.inset(x, y) >= enterInset(cells[i])
+
+    private fun inHold(i: Int, x: Float, y: Float): Boolean = cells[i].area.inset(x, y) >= -exitMargin(cells[i])
+
+    companion object {
+        private const val VOWELS = "aiueo"
+        private const val Y_VOWELS = "auo"
+
+        /** Resting this long in a cell adds one to its count (design §17.2.3 WORD_DWELL_MS). */
+        const val WORD_DWELL_MS = 250L
+
+        /** Released this many cell widths (about half a function key) outside the 12 keys: cancelled. */
+        const val CANCEL_DISTANCE_FACTOR = 0.5f
+
+        private val COS_CORNER = cos(Math.toRadians(StrokeEngine.CORNER_DEG.toDouble())).toFloat()
+
+        private const val HISTORY_MS = 200L
+    }
+}

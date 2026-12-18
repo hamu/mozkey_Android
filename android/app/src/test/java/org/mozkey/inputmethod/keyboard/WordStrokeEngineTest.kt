@@ -1,0 +1,436 @@
+package org.mozkey.inputmethod.keyboard
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+/**
+ * アルテ word strokes (design §17, W1). Synthetic paths as in StrokeEngineTest: 1 px =
+ * 1 dp, the default flick threshold (18 dp), the keys placed as KeyboardView.placeKeys
+ * does (5 equal columns with the function keys left and right, 3 dp gaps), on the
+ * full-width keyboard (keys about 70 × 54 dp) and the 60 % side dock (42 × 54 dp).
+ */
+class WordStrokeEngineTest {
+
+    private class Grid(val w: Float, val h: Float, gap: Float = 3f) {
+        val keys = ArrayList<Key>()
+        val cells = ArrayList<StrokeEngine.Cell>()
+
+        init {
+            KeyboardLayouts.forMode(KeyboardMode.KANA_ARTE).rows.forEachIndexed { r, row ->
+                var left = 0f
+                for (key in row) {
+                    val keyWidth = key.weight * w
+                    val area = TrimTracker.Area(left + gap / 2, r * h + gap / 2, left + keyWidth - gap / 2, (r + 1) * h - gap / 2)
+                    ArteLayout.cell(key, area)?.let {
+                        keys.add(key)
+                        cells.add(it)
+                    }
+                    left += keyWidth
+                }
+            }
+        }
+
+        fun index(label: String): Int = keys.indexOfFirst { it.label == label }.also { require(it >= 0) { label } }
+        fun cell(label: String): StrokeEngine.Cell = cells[index(label)]
+        override fun toString() = "${w.toInt()}×${h.toInt()}"
+    }
+
+    /** A touch being drawn: straight lines in [step] px steps, 8 ms apart. */
+    private class Word(val grid: Grid, key: String, flick: Float = 18f, dx: Float = 0f, dy: Float = 0f) {
+        val engine: WordStrokeEngine
+        var x: Float
+        var y: Float
+        var time = 1000L
+
+        init {
+            val origin = grid.index(key)
+            engine = WordStrokeEngine(grid.cells, origin, StrokeEngine.Thresholds(flick, 1f))
+            x = grid.cells[origin].centerX + dx
+            y = grid.cells[origin].centerY + dy
+            engine.down(x, y, time)
+        }
+
+        fun to(tx: Float, ty: Float, step: Float = 2f): Word {
+            val steps = ceil(hypot(tx - x, ty - y) / step).toInt().coerceAtLeast(1)
+            val sx = x
+            val sy = y
+            for (i in 1..steps) {
+                time += 8
+                engine.move(sx + (tx - sx) * i / steps, sy + (ty - sy) * i / steps, time)
+            }
+            x = tx
+            y = ty
+            return this
+        }
+
+        fun by(dx: Float, dy: Float) = to(x + dx, y + dy)
+
+        /** Through the middles of the cells [labels] (one letter each), in order. */
+        fun path(labels: String): Word {
+            for (c in labels) grid.cell(c.toString()).let { to(it.centerX, it.centerY) }
+            return this
+        }
+
+        /** A flick of [length] px at [degrees] (counterclockwise from east, y up). */
+        fun flick(degrees: Double, length: Float = 30f): Word {
+            val a = Math.toRadians(degrees)
+            return by((length * cos(a)).toFloat(), (-length * sin(a)).toFloat())
+        }
+
+        /** The finger rests [ms] (the view's timer ticks the engine). */
+        fun rest(ms: Long): Word {
+            time += ms
+            engine.tick(time)
+            return this
+        }
+
+        fun release(afterMs: Long = 100): WordStrokeEngine.Result = engine.release(time + afterMs)
+        fun up(afterMs: Long = 100): String = release(afterMs).romaji
+    }
+
+    private val standard = Grid(70f, 54f)
+    private val docked = Grid(42f, 54f)
+    private val both = listOf(standard, docked)
+
+    /** About two rest counts (2 × 250 ms and a little). */
+    private val two = 2 * WordStrokeEngine.WORD_DWELL_MS + 20
+    private val one = WordStrokeEngine.WORD_DWELL_MS + 20
+
+    private fun word(g: Grid, key: String, path: String) = Word(g, key).path(path).up()
+
+    // ------------------------------------------------------------ whole words
+
+    @Test
+    fun wordsWithCornersOnly() {
+        for (g in both) {
+            assertEquals("$g", "kyouto", word(g, "K", "YOUTO"))
+            assertEquals("$g", "toukyou", word(g, "T", "OUKYOU"))
+            // Back on the key it started on: no cancel (decision 6).
+            assertEquals("$g", "koko", word(g, "K", "OKO"))
+            assertEquals("$g", "kaku", word(g, "K", "AKU"))
+            assertEquals("$g", "asahi", word(g, "A", "SAHI"))
+            assertEquals("$g", "kana", word(g, "K", "ANA"))
+            // The first letter latched by a flick (R → right = W), then on to A.
+            assertEquals("$g", "watasi", Word(g, "R").flick(0.0, 25f).path("ATASI").up())
+            assertEquals("$g", "wake", Word(g, "R").flick(0.0, 25f).path("AKE").up())
+            assertEquals("$g", "きょうと", RomajiComposer.compose(word(g, "K", "YOUTO")))
+        }
+    }
+
+    /**
+     * Words drawn off the middles of the cells (each point moved by up to 20 % of the
+     * cell, alternating sides) and with the corners cut (the path leaves each point up
+     * to 8 dp before it and rejoins 8 dp after): the corners are still registered,
+     * since the pivot only has to be in the cell (decision 12, design §17.2.1).
+     */
+    @Test
+    fun wordsSurviveOffsetsAndCutCorners() {
+        val words = listOf(
+            "KYOUTO", "TOUKYOU", "KOKO", "KAKU", "ASAHI", "HAYAI", "SAKURA", "TAKARA", "NATU", "KOTO",
+            "HITO", "KAERU", "SIRO", "YOKOHANA", "TOKORO", "KORE", "ARIKA", "HOSI", "REKISI",
+        )
+        var checked = 0
+        for (g in both) {
+            for (offset in listOf(0f, 0.1f, 0.15f, 0.2f)) {
+                for (cut in listOf(0f, 4f, 8f)) {
+                    for (spelled in words) {
+                        val points = ArrayList<Pair<Float, Float>>()
+                        spelled.forEachIndexed { j, c ->
+                            val cell = g.cell(c.toString())
+                            val sx = if (j == 0) 0f else offset * cell.width * (if (j % 2 == 1) 1 else -1)
+                            val sy = if (j == 0) 0f else offset * cell.height * (if (((j - 1) / 2) % 2 == 0) 1 else -1)
+                            points.add(cell.centerX + sx to cell.centerY + sy)
+                        }
+                        val w = Word(g, spelled.substring(0, 1))
+                        for ((px, py) in chamfer(points, cut).drop(1)) w.to(px, py)
+                        assertEquals("$g $spelled offset $offset cut $cut", spelled.lowercase(), w.up())
+                        checked++
+                    }
+                }
+            }
+        }
+        assertEquals(2 * 4 * 3 * 19, checked)
+    }
+
+    /** [points] with each inner corner replaced by two points [d] before and after it. */
+    private fun chamfer(points: List<Pair<Float, Float>>, d: Float): List<Pair<Float, Float>> {
+        if (d == 0f) return points
+        val out = arrayListOf(points.first())
+        for (i in 1 until points.size - 1) {
+            val (ax, ay) = points[i - 1]
+            val (bx, by) = points[i]
+            val (cx, cy) = points[i + 1]
+            val l1 = hypot(bx - ax, by - ay)
+            val l2 = hypot(cx - bx, cy - by)
+            val d1 = minOf(d, l1 / 2)
+            val d2 = minOf(d, l2 / 2)
+            out.add(bx - (bx - ax) / l1 * d1 to by - (by - ay) / l1 * d1)
+            out.add(bx + (cx - bx) / l2 * d2 to by + (cy - by) / l2 * d2)
+        }
+        out.add(points.last())
+        return out
+    }
+
+    /** O → R → A bends only 38° on the docked keys: R needs a rest there (design §17.2.2). */
+    @Test
+    fun aShallowCornerNeedsARest() {
+        assertEquals("sora", Word(standard, "S").path("ORA").up())
+        assertEquals("soa", Word(docked, "S").path("ORA").up())
+        assertEquals("sora", Word(docked, "S").path("OR").rest(one).path("A").up())
+    }
+
+    @Test
+    fun cellsCrossedInAStraightLineAreNotLetters() {
+        for (g in both) {
+            assertEquals("$g", "ko", word(g, "K", "O")) // through S, R
+            assertEquals("$g", "uto", word(g, "U", "TO")) // U → T through N
+            assertEquals("$g", "ki", word(g, "K", "I")) // through S / Y
+        }
+    }
+
+    // ------------------------------------------------------------ resting
+
+    @Test
+    fun restingAddsLetters() {
+        for (g in both) {
+            // きゅう: rest on U until 2.
+            assertEquals("$g", "kyuu", Word(g, "K").path("YU").rest(two).up())
+            // One count on the release cell is no more than the release itself (max rule).
+            assertEquals("$g", "kyu", Word(g, "K").path("YU").rest(one).up())
+            // がっこう: G (K → right), A, K (rest: 2), O, U.
+            assertEquals("$g", "gakkou", Word(g, "K").flick(0.0, 25f).path("AK").rest(two).path("OU").up())
+            // きんえん: N twice (ん before a vowel), N at the end = nn.
+            val kinen = Word(g, "K").path("IN").rest(two).path("EN").up()
+            assertEquals("$g", "kinnenn", kinen)
+            assertEquals("$g", "きんえん", RomajiComposer.compose(kinen))
+            // こんにちは: N three times before な行 (design §17.1).
+            val konnichiha = Word(g, "K").path("ON").rest(3 * WordStrokeEngine.WORD_DWELL_MS + 20).path("ITIHA").up()
+            assertEquals("$g", "こんにちは", RomajiComposer.compose(konnichiha))
+        }
+    }
+
+    /** けんさ: N on the straight line E → N → S is a letter only when the finger rests there. */
+    @Test
+    fun restingOnAStraightLine() {
+        // K → E (straight down through S and N), back up: rest on N, S, then A.
+        assertEquals("kensa", Word(standard, "K").path("EN").rest(one).path("SA").up())
+        assertEquals("kesa", Word(standard, "K").path("EN").path("SA").up())
+        // On the docked keys S → A bends only 38°: S needs a rest as well.
+        assertEquals("kensa", Word(docked, "K").path("EN").rest(one).path("S").rest(one).path("A").up())
+        assertEquals("kena", Word(docked, "K").path("EN").rest(one).path("SA").up())
+    }
+
+    @Test
+    fun restingBeforeMovingDoesNotDoubleTheFirstLetter() {
+        for (g in both) assertEquals("$g", "ka", Word(g, "K").rest(600).path("A").up())
+    }
+
+    @Test
+    fun everyRestCountGivesFeedback() {
+        val w = Word(standard, "K").path("YU")
+        val before = w.engine.registrations
+        w.rest(one)
+        assertEquals("the first count registers U", before + 1, w.engine.registrations)
+        w.rest(WordStrokeEngine.WORD_DWELL_MS)
+        assertEquals("the second count makes it uu", before + 2, w.engine.registrations)
+        assertTrue(w.engine.restProgress(w.time) in 0f..1f)
+    }
+
+    // ------------------------------------------------------------ N and the end
+
+    @Test
+    fun nFollowsStandardRomaji() {
+        for (g in both) {
+            assertEquals("$g", "kann", word(g, "K", "AN")) // N at the end = nn (ん)
+            assertEquals("$g", "kana", word(g, "K", "ANA")) // n + vowel = な
+            assertEquals("$g", "nann", word(g, "N", "AN"))
+            assertEquals("$g", "kounn", word(g, "K", "OUN")) // no limit after two vowels
+            assertEquals("$g", "unn", word(g, "U", "N"))
+        }
+    }
+
+    @Test
+    fun consonantsAtTheEndAreNotSent() {
+        for (g in both) {
+            assertEquals("$g", "ka", word(g, "K", "AT"))
+            // The first letter alone stays (as decision 4 of the syllable mode).
+            assertEquals("$g", "k", word(g, "K", "S"))
+            assertEquals("$g", "a", word(g, "A", "K"))
+        }
+    }
+
+    // ------------------------------------------------------------ Y
+
+    @Test
+    fun yRules() {
+        for (g in both) {
+            assertEquals("$g", "ky", word(g, "K", "Y")) // right after the first consonant, as before
+            assertEquals("$g", "i", word(g, "Y", "I")) // Y → I = い
+            assertEquals("$g", "ya", word(g, "Y", "A"))
+            assertEquals("$g", "kayo", word(g, "K", "AYO")) // a bend at Y after a vowel
+            assertEquals("$g", "kau", word(g, "K", "AYU")) // straight through Y (A → Y → I → U)
+        }
+    }
+
+    // ------------------------------------------------------------ cancel (decision 4)
+
+    @Test
+    fun releasedOutsideTheKeysCancels() {
+        for (g in both) {
+            val left = Word(g, "K").path("OU").to(g.w * 0.3f, g.cell("U").centerY)
+            assertTrue("$g", left.engine.cancelPending)
+            assertEquals("$g", "", left.engine.romaji())
+            val r = left.release()
+            assertNull("$g", r.action)
+            assertEquals("$g", "", r.romaji)
+            // Above the keys (over the candidate bar).
+            assertNull("$g", Word(g, "K").path("O").to(g.cell("O").centerX, -g.w).release().action)
+        }
+    }
+
+    @Test
+    fun anOvershootShortOfTheCancelDistanceKeepsTheLastLetter() {
+        for (g in both) {
+            val u = g.cell("U")
+            val w = Word(g, "K").path("OU").to(u.area.left - g.w * 0.3f, u.centerY)
+            assertFalse("$g", w.engine.cancelPending)
+            assertEquals("$g", "kou", w.up())
+        }
+    }
+
+    @Test
+    fun aLongFlickOutOfTheKeyIsStillTheFlick() {
+        for (g in both) {
+            assertEquals("$g", "f", Word(g, "K").by(0f, -60f).up())
+            assertEquals("$g", "p", Word(g, "H").by(0f, -70f).up())
+        }
+    }
+
+    // ------------------------------------------------------------ the first letter
+
+    @Test
+    fun tapsAndFlicksAsBefore() {
+        for (g in both) {
+            assertEquals("$g", "k", Word(g, "K").by(5f, -4f).up())
+            assertEquals("$g", "g", Word(g, "K").by(30f, 0f).up())
+            assertEquals("$g", "f", Word(g, "K").by(0f, -30f).up())
+            assertEquals("$g", "l", Word(g, "Y").by(-30f, 0f).up())
+            assertEquals("$g", "la", Word(g, "Y").by(-30f, 0f).path("A").up())
+            assertEquals("$g", "y", Word(g, "Y").by(3f, 3f).up())
+            assertEquals("$g", "ga", Word(g, "K").flick(0.0, 30f).path("A").up())
+            // Wiggling on the key before leaving is no letter.
+            assertEquals("$g", "ki", Word(g, "K").by(4f, 3f).by(-6f, 2f).by(3f, -4f).path("I").up())
+        }
+    }
+
+    /**
+     * The syllable mode's straight strokes (consonant / Y → vowel, consonant → Y) give
+     * the same romaji in the word mode, on several key sizes, from points off the
+     * middle, with small, default and large flick thresholds (design §17.2.1).
+     */
+    @Test
+    fun straightStrokesMatchTheSyllableMode() {
+        val grids = listOf(standard, docked, Grid(78f, 54f), Grid(56f, 54f), Grid(78f, 38f), Grid(42f, 81f))
+        val offsets = listOf(
+            0f to 0f, 0.25f to 0f, -0.25f to 0f, 0f to 0.25f, 0f to -0.25f,
+            0.25f to 0.25f, -0.25f to -0.25f, 0.25f to -0.25f, -0.25f to 0.25f,
+        )
+        var checked = 0
+        for (g in grids) {
+            for (origin in g.cells.indices) {
+                val start = g.cells[origin]
+                if (start.role == ArteRole.VOWEL) continue
+                for (target in g.cells.indices) {
+                    val t = g.cells[target]
+                    if (target == origin) continue
+                    if (t.role != ArteRole.VOWEL && !(t.role == ArteRole.Y && start.role != ArteRole.Y)) continue
+                    val expected = when {
+                        t.role == ArteRole.Y -> "${start.letter}y"
+                        start.letter == 'y' && t.letter == 'i' -> "i"
+                        else -> "${start.letter}${t.letter}"
+                    }
+                    for ((ox, oy) in offsets) {
+                        for (flick in listOf(6f, 18f, 27f)) {
+                            val w = Word(g, g.keys[origin].label, flick, ox * start.width, oy * start.height)
+                            assertEquals("$g ${g.keys[origin].label}→${g.keys[target].label} ($ox,$oy) $flick", expected, w.to(t.centerX, t.centerY).up())
+                            checked++
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(6642, checked)
+    }
+
+    @Test
+    fun sToKSwitchesToTheTenKey() {
+        for (g in both) {
+            val r = Word(g, "S").path("K").release()
+            assertEquals("$g", KeyAction.Function(FunctionKey.MODE_ARTE_NUMBER), r.action)
+            assertEquals("$g", "sa", word(g, "S", "A"))
+        }
+    }
+
+    // ------------------------------------------------------------ vowel keys (decision 7)
+
+    @Test
+    fun vowelKeysStartWordsExceptTowardPunctuation() {
+        for (g in both) {
+            // The bottom-row sideways flicks stay punctuation, even long ones.
+            assertEquals("$g", KeyAction.MozcChar('.'.code), Word(g, "U").by(30f, 0f).release().action)
+            assertEquals("$g", KeyAction.MozcChar('.'.code), Word(g, "U").by(g.w * 1.5f, 0f).release().action)
+            assertEquals("$g", KeyAction.MozcChar(','.code), Word(g, "E").by(30f, 0f).release().action)
+            assertEquals("$g", KeyAction.MozcAsIs("）"), Word(g, "O").by(0f, 25f).release().action)
+            // Toward a cell of another row: a word (E → I diagonally, U → I up).
+            assertEquals("$g", "ei", word(g, "E", "I"))
+            assertEquals("$g", "ui", word(g, "U", "I"))
+            assertEquals("$g", "uni", word(g, "U", "NI"))
+            assertEquals("$g", "aki", word(g, "A", "KI"))
+            assertEquals("$g", "ota", word(g, "O", "TA"))
+            // Tap, and the flick consonants (c X Q v) as before.
+            assertEquals("$g", "a", Word(g, "A").by(3f, 3f).up())
+            assertEquals("$g", "x", Word(g, "A").by(0f, -30f).up())
+            assertEquals("$g", "xi", Word(g, "A").by(0f, -30f).path("I").up())
+        }
+    }
+
+    // ------------------------------------------------------------ guide
+
+    @Test
+    fun syllableMapShowsTheSyllableBeingMade() {
+        for (g in both) {
+            val start = Word(g, "K").by(0f, 30f)
+            val map = start.engine.syllableMap().associate { g.keys[it.first].label to it.second }
+            assertEquals("$g", mapOf("A" to "か", "I" to "き", "U" to "く", "E" to "け", "O" to "こ", "Y" to "ky"), map)
+            // After K → O → U → T (T registered by the corner toward A): た ち つ て と.
+            val t = Word(g, "K").path("OUTA")
+            val tMap = t.engine.syllableMap().associate { g.keys[it.first].label to it.second }
+            assertEquals("$g", mapOf("A" to "た", "I" to "ち", "U" to "つ", "E" to "て", "O" to "と"), tMap)
+            // After a vowel nothing is being made.
+            assertTrue("$g", Word(g, "K").path("OU").engine.syllableMap().isEmpty())
+            // N after a vowel: な に ぬ ね の.
+            val n = Word(g, "K").path("AN").rest(one)
+            assertEquals("$g", "な", n.engine.syllableMap().first { g.keys[it.first].label == "A" }.second)
+        }
+    }
+
+    @Test
+    fun registeredAndCurrentRomajiForTheBand() {
+        for (g in both) {
+            val w = Word(g, "K").path("YOUT")
+            // T under the finger would not be sent: the band shows きょう either way.
+            assertEquals("$g", "kyou", w.engine.romaji())
+            assertEquals("$g", "kyou", w.engine.registeredRomaji())
+            val o = Word(g, "K").path("YOUTO")
+            assertEquals("$g", "kyouto", o.engine.romaji())
+            assertEquals("$g", "kyout", o.engine.items.joinToString("") { it.letter.toString().repeat(it.count) })
+        }
+    }
+}
