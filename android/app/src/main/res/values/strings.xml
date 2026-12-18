@@ -17,8 +17,11 @@
     <string name="settings_try_hint">ここをタップして入力を試せます</string>
 
     <string name="settings_input">入力</string>
-    <string name="settings_qwerty">QWERTY(ローマ字)でかな入力</string>
-    <string name="settings_qwerty_note">オフのときは 12 キーのフリック入力です</string>
+    <string name="settings_kana_layout">かな配列</string>
+    <string name="settings_kana_layout_note">フリック: 12 キーのフリック入力。QWERTY: ローマ字入力。アルテ: 12 キーのローマ字配列で、子音キーから母音キーへ指を滑らせて離すと 1 文字（K→I で「き」、K→Y で「ky」）。子音キーを上・右にフリックすると濁音などの子音（K→右 で G）になり、そのまま母音へ滑らせられます。</string>
+    <string name="settings_kana_layout_flick">フリック</string>
+    <string name="settings_kana_layout_qwerty">QWERTY</string>
+    <string name="settings_kana_layout_arte">アルテ</string>
     <string name="settings_alphabet_flick">英字を 12 キー(フリック)で入力</string>
     <string name="settings_alphabet_flick_note">オフのときは QWERTY です。URL・メール・パスワード欄でもこの設定に従います</string>
     <string name="settings_latin_variants">英字入力で大文字・全角の候補を出す</string>

@@ -1,0 +1,49 @@
+package org.mozkey.inputmethod.settings
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.mozkey.inputmethod.keyboard.KeyboardMode
+
+class KanaLayoutTest {
+
+    @Test
+    fun storedValues() {
+        // The values stored before アルテ existed read as before.
+        assertEquals(KanaLayout.FLICK, KanaLayout.fromStored(null))
+        assertEquals(KanaLayout.FLICK, KanaLayout.fromStored("flick"))
+        assertEquals(KanaLayout.QWERTY, KanaLayout.fromStored("qwerty"))
+        assertEquals(KanaLayout.ARTE, KanaLayout.fromStored("arte"))
+        // Unknown values: the old default.
+        assertEquals(KanaLayout.FLICK, KanaLayout.fromStored(""))
+        assertEquals(KanaLayout.FLICK, KanaLayout.fromStored("QWERTY"))
+        assertEquals(KanaLayout.FLICK, KanaLayout.fromStored("godan"))
+    }
+
+    @Test
+    fun roundTrip() {
+        for (layout in KanaLayout.entries) assertEquals(layout, KanaLayout.fromStored(layout.stored))
+        assertEquals(listOf("flick", "qwerty", "arte"), KanaLayout.entries.map { it.stored })
+    }
+
+    @Test
+    fun modes() {
+        assertEquals(KeyboardMode.KANA_FLICK, KanaLayout.FLICK.mode)
+        assertEquals(KeyboardMode.KANA_QWERTY, KanaLayout.QWERTY.mode)
+        assertEquals(KeyboardMode.KANA_ARTE, KanaLayout.ARTE.mode)
+        for (layout in KanaLayout.entries) assertTrue(layout.mode.isKana)
+    }
+
+    @Test
+    fun turnSettingRows() {
+        assertTrue(KanaLayout.FLICK.turnSettingsApply)
+        assertFalse(KanaLayout.QWERTY.turnSettingsApply)
+        assertFalse(KanaLayout.ARTE.turnSettingsApply)
+        assertTrue(KanaLayout.FLICK.trimSettingApplies(turnFlick = true))
+        assertFalse(KanaLayout.FLICK.trimSettingApplies(turnFlick = false))
+        assertFalse(KanaLayout.QWERTY.trimSettingApplies(turnFlick = true))
+        // Phase 1: the trim flick is not implemented on アルテ yet (Phase 3, decision 8).
+        assertFalse(KanaLayout.ARTE.trimSettingApplies(turnFlick = true))
+    }
+}

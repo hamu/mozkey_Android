@@ -66,20 +66,47 @@ class SettingsActivity : Activity() {
             getString(R.string.settings_trim_flick), getString(R.string.settings_trim_flick_note),
             prefs.trimFlick,
         ) { prefs.trimFlick = it }
-        ui.setRowEnabled(trimFlickRow, prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN)
         val turnNumbersRow = ui.toggleRow(
             getString(R.string.settings_turn_numbers), getString(R.string.settings_turn_numbers_note),
             prefs.turnNumbers,
         ) { prefs.turnNumbers = it }
-        ui.setRowEnabled(turnNumbersRow, prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN)
+        var turnFlickOn = prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN
+        lateinit var turnFlickRow: View
+        // The turn flick rows act on the 12-key kana flick keys only: greyed out with
+        // the other kana layouts (owner's decision 12), and the trim / digit rows also
+        // while the turn flick is off.
+        fun refreshTurnRows() {
+            val layout = prefs.kanaLayout
+            ui.setRowEnabled(turnFlickRow, layout.turnSettingsApply)
+            ui.setRowEnabled(trimFlickRow, layout.trimSettingApplies(turnFlickOn))
+            ui.setRowEnabled(turnNumbersRow, layout.turnSettingsApply && turnFlickOn)
+        }
+        turnFlickRow = ui.toggleRow(
+            getString(R.string.settings_turn_flick), getString(R.string.settings_turn_flick_note),
+            turnFlickOn,
+        ) { checked ->
+            prefs.kanaFlickStyle = if (checked) Prefs.KanaFlickStyle.TURN else Prefs.KanaFlickStyle.FLICK
+            turnFlickOn = checked
+            refreshTurnRows()
+        }
+        val kanaLayouts = listOf(KanaLayout.FLICK, KanaLayout.QWERTY, KanaLayout.ARTE)
+        val kanaLayoutRow = ui.choiceRow(
+            getString(R.string.settings_kana_layout),
+            getString(R.string.settings_kana_layout_note),
+            listOf(
+                getString(R.string.settings_kana_layout_flick),
+                getString(R.string.settings_kana_layout_qwerty),
+                getString(R.string.settings_kana_layout_arte),
+            ),
+            kanaLayouts.indexOf(prefs.kanaLayout),
+        ) { index ->
+            prefs.kanaLayout = kanaLayouts[index]
+            refreshTurnRows()
+        }
+        refreshTurnRows()
         content.addView(
             ui.card(
-                ui.toggleRow(
-                    getString(R.string.settings_qwerty), getString(R.string.settings_qwerty_note),
-                    prefs.kanaLayout == Prefs.KanaLayout.QWERTY,
-                ) { checked ->
-                    prefs.kanaLayout = if (checked) Prefs.KanaLayout.QWERTY else Prefs.KanaLayout.FLICK
-                },
+                kanaLayoutRow,
                 ui.toggleRow(
                     getString(R.string.settings_alphabet_flick), getString(R.string.settings_alphabet_flick_note),
                     prefs.alphabetLayout == AlphabetLayout.FLICK,
@@ -91,14 +118,7 @@ class SettingsActivity : Activity() {
                     prefs.latinVariants,
                 ) { prefs.latinVariants = it },
                 flickSensitivityBlock(),
-                ui.toggleRow(
-                    getString(R.string.settings_turn_flick), getString(R.string.settings_turn_flick_note),
-                    prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN,
-                ) { checked ->
-                    prefs.kanaFlickStyle = if (checked) Prefs.KanaFlickStyle.TURN else Prefs.KanaFlickStyle.FLICK
-                    ui.setRowEnabled(trimFlickRow, checked)
-                    ui.setRowEnabled(turnNumbersRow, checked)
-                },
+                turnFlickRow,
                 trimFlickRow,
                 turnNumbersRow,
                 ui.toggleRow(

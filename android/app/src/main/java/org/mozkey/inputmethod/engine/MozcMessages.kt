@@ -3,7 +3,7 @@ package org.mozkey.inputmethod.engine
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Request
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.SessionCommand
-import org.mozkey.inputmethod.settings.Prefs
+import org.mozkey.inputmethod.settings.KanaLayout
 
 /** Builders for the protocol messages this client sends. */
 object MozcMessages {
@@ -39,9 +39,10 @@ object MozcMessages {
     /**
      * Mobile request. The romaji table decides how key codes are interpreted:
      * the flick table maps one ASCII code per kana (see data/preedit/flick-hiragana.tsv),
-     * the QWERTY table is ordinary romaji tuned for touch keyboards.
+     * the QWERTY table is ordinary romaji tuned for touch keyboards. アルテ sends the
+     * same lower-case romaji as QWERTY, so it shares that table.
      */
-    fun mobileRequest(layout: Prefs.KanaLayout): Request {
+    fun mobileRequest(layout: KanaLayout): Request {
         val builder = Request.newBuilder()
             .setMixedConversion(true)
             .setZeroQuerySuggestion(true)
@@ -49,11 +50,11 @@ object MozcMessages {
             .setAutoPartialSuggestion(true)
             .setSpaceOnAlphanumeric(Request.SpaceOnAlphanumeric.SPACE_OR_CONVERT_KEEPING_COMPOSITION)
         when (layout) {
-            Prefs.KanaLayout.FLICK -> builder
+            KanaLayout.FLICK -> builder
                 .setSpecialRomanjiTable(Request.SpecialRomanjiTable.FLICK_TO_HIRAGANA)
                 .setKanaModifierInsensitiveConversion(true)
                 .setCrossingEdgeBehavior(Request.CrossingEdgeBehavior.DO_NOTHING)
-            Prefs.KanaLayout.QWERTY -> builder
+            KanaLayout.QWERTY, KanaLayout.ARTE -> builder
                 .setSpecialRomanjiTable(Request.SpecialRomanjiTable.QWERTY_MOBILE_TO_HIRAGANA)
                 .setKanaModifierInsensitiveConversion(false)
                 .setCrossingEdgeBehavior(Request.CrossingEdgeBehavior.COMMIT_WITHOUT_CONSUMING)

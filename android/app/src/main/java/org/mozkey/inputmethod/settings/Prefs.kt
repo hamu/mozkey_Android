@@ -6,17 +6,19 @@ import android.content.SharedPreferences
 /** User settings shared by the IME service and the settings screen (same process). */
 class Prefs(context: Context) {
 
-    enum class KanaLayout { FLICK, QWERTY }
-
     /** How the 12-key kana keys read a flick. */
     enum class KanaFlickStyle { FLICK, TURN }
 
     val raw: SharedPreferences =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
+    /**
+     * The kana keyboard. Stored as "flick" / "qwerty" / "arte"; anything else (or a
+     * value of another type) reads as the flick layout, as before.
+     */
     var kanaLayout: KanaLayout
-        get() = if (raw.getString(KEY_KANA_LAYOUT, "flick") == "qwerty") KanaLayout.QWERTY else KanaLayout.FLICK
-        set(value) = raw.edit().putString(KEY_KANA_LAYOUT, if (value == KanaLayout.QWERTY) "qwerty" else "flick").apply()
+        get() = KanaLayout.fromStored(runCatching { raw.getString(KEY_KANA_LAYOUT, null) }.getOrNull())
+        set(value) = raw.edit().putString(KEY_KANA_LAYOUT, value.stored).apply()
 
     /**
      * The alphabet keyboard, QWERTY or 12-key flick. Stored as "qwerty" / "flick";

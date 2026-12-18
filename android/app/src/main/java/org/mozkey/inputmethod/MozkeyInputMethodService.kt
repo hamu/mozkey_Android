@@ -143,7 +143,7 @@ class MozkeyInputMethodService :
     private var undoChipShown = false
 
     private val isKanaMode: Boolean
-        get() = mode == KeyboardMode.KANA_FLICK || mode == KeyboardMode.KANA_QWERTY
+        get() = mode.isKana
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -395,8 +395,8 @@ class MozkeyInputMethodService :
 
     // ----------------------------------------------------------- configuration
 
-    private fun kanaMode(): KeyboardMode =
-        if (prefs.kanaLayout == Prefs.KanaLayout.QWERTY) KeyboardMode.KANA_QWERTY else KeyboardMode.KANA_FLICK
+    /** The kana keyboard chosen in the settings (12-key flick, QWERTY or アルテ). */
+    private fun kanaMode(): KeyboardMode = prefs.kanaLayout.mode
 
     /** The alphabet keyboard chosen in the settings (QWERTY or 12-key flick). */
     private fun alphabetMode(): KeyboardMode = prefs.alphabetLayout.mode
