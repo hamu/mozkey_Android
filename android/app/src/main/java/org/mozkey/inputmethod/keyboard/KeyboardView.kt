@@ -358,6 +358,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 if (stroke.switchPending) {
                     // S → up / S → K: the 10-key (Phase 3); with the guide its bubble is highlighted.
                     if (!guide) label = ArteLayout.NUMBER_SWITCH_LABEL
+                } else if (stroke.plainDirection >= 0) {
+                    // A vowel key's plain flick: as any flick key (the guide highlights the bubble).
+                    if (!guide) key.flicks.getOrNull(stroke.plainDirection)?.let { label = flickLabel(it) }
                 } else if (!guide) {
                     // Without the guide the key shows what a release would enter ("ぎ", "ky").
                     if (!stroke.atRest) label = ArteKana.preview(stroke.romaji())
@@ -474,7 +477,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     private fun drawStrokeGuide(canvas: Canvas, touch: ActiveTouch, stroke: StrokeEngine) {
         // A pending up switch (S → K, Phase 3) keeps the flick bubbles: the "123" bubble
         // above the key (over K) is the selected one.
-        if (!stroke.leftOrigin || stroke.switchPending) {
+        // A vowel key's plain flick (no flick consonant latched) keeps the flick bubbles too.
+        if (!stroke.leftOrigin || stroke.switchPending || stroke.plainDirection >= 0) {
             drawFlickPreview(canvas, touch)
             return
         }
@@ -882,11 +886,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                         it.down(touch.downX, touch.downY, event.eventTime)
                     }
                 }
-                val arteIndex = if (item.key.arte == ArteRole.CONSONANT || item.key.arte == ArteRole.Y) {
-                    arteKeys.indexOf(item)
-                } else {
-                    -1
-                }
+                // Consonant keys, Y, and the vowel keys with a flick consonant (A I U, design §16).
+                val arteIndex = arteKeys.indexOf(item).takeIf { it >= 0 && ArteLayout.strokes(arteCells[it]) } ?: -1
                 if (arteIndex >= 0) {
                     val thresholds = StrokeEngine.Thresholds(flickThreshold, dp(1f), strokeDwellRegister)
                     touch.stroke = StrokeEngine(arteCells, arteIndex, thresholds).also {
@@ -1005,6 +1006,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         val switchPending = stroke.switchPending
         touch.direction = when {
             switchPending -> Key.UP
+            // A vowel key's plain flick (。〜 …): its bubble is selected, as before.
+            stroke.plainDirection >= 0 -> stroke.plainDirection
             stroke.leftOrigin -> TURN_OFF_CENTER
             stroke.latchedFlick >= 0 -> stroke.latchedFlick
             stroke.inTapZone -> -1
