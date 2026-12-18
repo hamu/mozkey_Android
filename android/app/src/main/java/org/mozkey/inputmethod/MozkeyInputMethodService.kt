@@ -540,6 +540,8 @@ class MozkeyInputMethodService :
                     sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
                 }
             FunctionKey.MODE_KANA -> switchMode(kanaMode())
+            // アルテ S → K (design §6.5): kana to kana, so the composition stays.
+            FunctionKey.MODE_ARTE_NUMBER -> switchMode(KeyboardMode.KANA_ARTE_NUMBER)
             FunctionKey.MODE_ALPHABET -> switchMode(alphabetMode())
             FunctionKey.MODE_SYMBOL -> switchMode(KeyboardMode.SYMBOL_1)
             FunctionKey.SYMBOL_PAGE ->

@@ -4,6 +4,9 @@ package org.mozkey.inputmethod.keyboard
 enum class FunctionKey {
     BACKSPACE, ENTER, SPACE, LEFT, RIGHT,
     MODE_KANA, MODE_ALPHABET, MODE_SYMBOL,
+
+    /** アルテ: the S up flick (S → K) switches to the 10-key digits (design §6.5, Phase 3). */
+    MODE_ARTE_NUMBER,
     SHIFT, SYMBOL_PAGE, SWITCH_IME, NONE,
 }
 
@@ -35,8 +38,12 @@ sealed class KeyAction {
     data class MozcAsIs(val text: String) : KeyAction()
 }
 
-/** One flick target of a key. */
-class Flick(val label: String, val action: KeyAction)
+/**
+ * One flick target of a key. [hint] = drawn as a small hint on the idle key (false for
+ * the アルテ 10-key's "back to kana" flicks, which every key has; the bubble of a
+ * pressed key still shows them).
+ */
+class Flick(val label: String, val action: KeyAction, val hint: Boolean = true)
 
 /**
  * The eight absolute directions used by the turn flick. [angle] is in degrees,
@@ -195,13 +202,21 @@ class KeyboardLayout(
 }
 
 enum class KeyboardMode {
-    KANA_FLICK, KANA_QWERTY, KANA_ARTE, ALPHABET, ALPHABET_FLICK, SYMBOL_1, SYMBOL_2;
+    KANA_FLICK, KANA_QWERTY, KANA_ARTE,
+
+    /**
+     * The アルテ 10-key digits (design §6.5, Phase 3), reached by the S up flick. A kana
+     * mode: the digits go into the composition (half-width, MozcAsIs).
+     */
+    KANA_ARTE_NUMBER,
+    ALPHABET, ALPHABET_FLICK, SYMBOL_1, SYMBOL_2;
 
     /** The two alphabet keyboards (QWERTY and 12-key flick): direct input, shift applies. */
     val isAlphabet: Boolean get() = this == ALPHABET || this == ALPHABET_FLICK
 
     /** The kana keyboards: keys go through Mozc, and ⌫ / space edit the composition. */
-    val isKana: Boolean get() = this == KANA_FLICK || this == KANA_QWERTY || this == KANA_ARTE
+    val isKana: Boolean
+        get() = this == KANA_FLICK || this == KANA_QWERTY || this == KANA_ARTE || this == KANA_ARTE_NUMBER
 }
 
 object KeyboardLayouts {
@@ -210,6 +225,7 @@ object KeyboardLayouts {
         KeyboardMode.KANA_FLICK -> kanaFlick(showSwitchKey)
         KeyboardMode.KANA_QWERTY -> kanaQwerty(showSwitchKey)
         KeyboardMode.KANA_ARTE -> kanaArte(showSwitchKey)
+        KeyboardMode.KANA_ARTE_NUMBER -> kanaArteNumber(showSwitchKey)
         KeyboardMode.ALPHABET -> alphabet
         KeyboardMode.ALPHABET_FLICK -> if (showSwitchKey) alphabetFlickWithSwitch else alphabetFlickNoSwitch
         KeyboardMode.SYMBOL_1 -> symbols1(showSwitchKey)
@@ -324,11 +340,20 @@ object KeyboardLayouts {
     // The function key columns of the kana flick keyboard (same shape and height, so
     // switching to ABC / 記号 and back keeps the keyboard height) around the アルテ
     // 12-key area (ArteLayout.KEYS, design §2.1).
-    private fun kanaArte(showSwitchKey: Boolean): KeyboardLayout {
-        val k = ArteLayout.KEYS
+    private fun kanaArte(showSwitchKey: Boolean): KeyboardLayout =
+        arteFrame(ArteLayout.KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false))
+
+    // ---- かな (アルテ・テンキー) ------------------------------------------------
+    // The same function key columns around the phone-order digits (ArteLayout.NUMBER_KEYS,
+    // design §6.5). No trim flick: "っ" has no use among digits, and the digits' own
+    // flicks (up / down = back to アルテ) stay plain flicks.
+    private fun kanaArteNumber(showSwitchKey: Boolean): KeyboardLayout =
+        arteFrame(ArteLayout.NUMBER_KEYS, showSwitchKey, trim = null)
+
+    private fun arteFrame(k: List<List<Key>>, showSwitchKey: Boolean, trim: TrimSpec?): KeyboardLayout {
         return KeyboardLayout(
             rowHeightDp = 54f,
-            trim = TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false),
+            trim = trim,
             rows = listOf(
                 listOf(switchKeySlot(showSwitchKey)) + k[0] +
                     fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, repeatable = true),

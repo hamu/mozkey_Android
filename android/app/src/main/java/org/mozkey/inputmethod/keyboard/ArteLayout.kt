@@ -76,6 +76,38 @@ object ArteLayout {
      */
     val TRIM_ACTION: KeyAction = StrokeEngine.actionFor("xtu")
 
+    /** Up / down on any 10-key key: back to アルテ (the kana keyboard, design §6.5). No idle hint. */
+    private val BACK_TO_KANA = Flick("あ", KeyAction.Function(FunctionKey.MODE_KANA), hint = false)
+
+    /**
+     * A 10-key key: [center] and the side flicks typed into the composition as is,
+     * half-width (MozcAsIs, like the turn flick digits), up / down back to アルテ.
+     */
+    private fun numberKey(center: String, left: String? = null, right: String? = null) = Key(
+        center, KeyAction.MozcAsIs(center),
+        listOf(left?.let(::asIs), BACK_TO_KANA, right?.let(::asIs), BACK_TO_KANA),
+    )
+
+    /**
+     * The アルテ 10-key digits (design §6.5, decision 9), phone order. The bottom corners
+     * are the symbols numbers are written with (the design left them open; recommended
+     * set, design §15): ". (← , → -)" for 3.14 / 1,000 / -5 and
+     * "/ (← : → %)" for 12/18 / 10:30 / 50%.
+     *
+     * ```
+     *   1        2   3
+     *   4        5   6
+     *   7        8   9
+     *   . (, -)  0   / (: %)        every key: up / down = back to アルテ
+     * ```
+     */
+    val NUMBER_KEYS: List<List<Key>> = listOf(
+        listOf(numberKey("1"), numberKey("2"), numberKey("3")),
+        listOf(numberKey("4"), numberKey("5"), numberKey("6")),
+        listOf(numberKey("7"), numberKey("8"), numberKey("9")),
+        listOf(numberKey(".", left = ",", right = "-"), numberKey("0"), numberKey("/", left = ":", right = "%")),
+    )
+
     /** The 12 keys by row (4 rows × 3), left to right. */
     val KEYS: List<List<Key>> = listOf(
         listOf(

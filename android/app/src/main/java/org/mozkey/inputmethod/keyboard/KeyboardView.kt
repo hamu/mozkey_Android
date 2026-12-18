@@ -734,12 +734,13 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         hintPaint.textSize = rect.height() * 0.17f
         val inset = hintPaint.textSize * 0.75f
         val middle = rect.centerY() - (hintPaint.descent() + hintPaint.ascent()) / 2f
-        key.flicks.getOrNull(Key.LEFT)?.let { canvas.drawText(flickLabel(it), rect.left + inset, middle, hintPaint) }
-        key.flicks.getOrNull(Key.RIGHT)?.let { canvas.drawText(flickLabel(it), rect.right - inset, middle, hintPaint) }
-        key.flicks.getOrNull(Key.UP)?.let {
+        fun hint(direction: Int): Flick? = key.flicks.getOrNull(direction)?.takeIf { it.hint }
+        hint(Key.LEFT)?.let { canvas.drawText(flickLabel(it), rect.left + inset, middle, hintPaint) }
+        hint(Key.RIGHT)?.let { canvas.drawText(flickLabel(it), rect.right - inset, middle, hintPaint) }
+        hint(Key.UP)?.let {
             canvas.drawText(flickLabel(it), rect.centerX(), rect.top + inset - hintPaint.ascent() * 0.35f, hintPaint)
         }
-        key.flicks.getOrNull(Key.DOWN)?.let {
+        hint(Key.DOWN)?.let {
             canvas.drawText(flickLabel(it), rect.centerX(), rect.bottom - inset * 0.45f, hintPaint)
         }
     }
