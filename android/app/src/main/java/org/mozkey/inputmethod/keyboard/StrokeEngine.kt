@@ -140,8 +140,16 @@ class StrokeEngine(
     /** The targets of this stroke (for the guide), in cell order. */
     fun targets(): List<Int> = if (canStroke) cells.indices.filter(::isTarget) else emptyList()
 
-    /** The romaji a release at [index] would send (for the guide). */
-    fun romajiAt(index: Int): String = "$consonant${cells[index].letter}"
+    /**
+     * The romaji a release at [index] would send (also what the guide shows). Y → I
+     * sends a plain "i" (い), not "yi" (yい: the table has no "yi"; owner's check of
+     * 2026-12-18). Only a stroke that starts on Y sends y + vowel, so K → Y = "ky" and
+     * the Y tap "y" are not affected.
+     */
+    fun romajiAt(index: Int): String {
+        val vowel = cells[index].letter
+        return if (consonant == 'y' && vowel == 'i') "i" else "$consonant$vowel"
+    }
 
     /** The romaji a release now would send (without the release-time undo). */
     fun romaji(): String {

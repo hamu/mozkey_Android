@@ -389,6 +389,31 @@ class StrokeEngineTest {
     }
 
     @Test
+    fun yToIIsAPlainI() {
+        for (g in both) {
+            // Owner's check 2026-12-18: Y → I enters い, not yい.
+            val s = stroke(g, "Y").toCell("I")
+            assertEquals("$g", g.index("I"), s.engine.target)
+            assertEquals("$g", "i", s.engine.romaji())
+            assertEquals("$g", "i", s.engine.romajiAt(g.index("I")))
+            assertEquals("$g", "い", ArteKana.preview(s.engine.romajiAt(g.index("I"))))
+            assertEquals("$g", "i", s.up())
+            assertEquals("$g", "i", stroke(g, "Y").toCell("I").engine.release(null).romaji)
+            assertEquals(
+                "$g",
+                KeyAction.MozcChar('i'.code),
+                stroke(g, "Y").toCell("I").let { it.engine.release(it.time + 100).action },
+            )
+            // The other vowels, the Y tap and consonant → Y are unchanged.
+            val y = StrokeEngine(g.cells, g.index("Y"), StrokeEngine.Thresholds(18f, 1f))
+            assertEquals("$g", listOf("ya", "i", "yu", "ye", "yo"), y.targets().map(y::romajiAt))
+            assertEquals("$g", "y", stroke(g, "Y").up())
+            assertEquals("$g", "ky", stroke(g, "K").toCell("Y").up())
+            assertEquals("$g", "ki", stroke(g, "K").toCell("I").up())
+        }
+    }
+
+    @Test
     fun yLeftFlickDoesNotStroke() {
         for (g in both) {
             // Decision 6: Y's L is a plain flick, also when the finger then goes to a vowel.
