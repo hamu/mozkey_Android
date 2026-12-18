@@ -181,7 +181,9 @@ class StrokeEngineTest {
                 val probe = StrokeEngine(g.cells, origin, StrokeEngine.Thresholds(18f, 1f))
                 for (target in g.cells.indices) {
                     if (!probe.isTarget(target)) continue
-                    val expected = "${start.letter}${g.cells[target].letter}"
+                    // Y → I is a plain "i" (い), not "yi" (owner's decision of 2026-12-18).
+                    val expected = if (start.letter == 'y' && g.cells[target].letter == 'i') "i"
+                        else "${start.letter}${g.cells[target].letter}"
                     for ((ox, oy) in offsets) {
                         for (flick in listOf(6f, 18f, 27f)) {
                             val s = Stroke(g, g.keys[origin].label, flick, ox * g.w, oy * g.h)
@@ -320,7 +322,9 @@ class StrokeEngineTest {
                 }
             }
             for (v in listOf("A", "I", "U", "E", "O")) {
-                assertEquals("$g Y→$v", "y${v.lowercase()}", stroke(g, "Y").toCell(v).up())
+                // Y → I is a plain "i" (い), not "yi" (owner's decision of 2026-12-18).
+                val expected = if (v == "I") "i" else "y${v.lowercase()}"
+                assertEquals("$g Y→$v", expected, stroke(g, "Y").toCell(v).up())
             }
         }
     }
