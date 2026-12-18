@@ -83,4 +83,16 @@ class ArteNumberLayoutTest {
         assertFalse(number.trimActive(turnFlickEnabled = true))
         assertFalse(number.trimActive(turnFlickEnabled = false))
     }
+
+    /** Only アルテ's S leads here; no other layout has the switch. */
+    @Test
+    fun onlyArteSSwitches() {
+        val switch = KeyAction.Function(FunctionKey.MODE_ARTE_NUMBER)
+        for (mode in KeyboardMode.entries) {
+            val found = KeyboardLayouts.forMode(mode).rows.flatten().flatMap { key ->
+                (listOf(key.action) + key.flicks.mapNotNull { it?.action }).filter { it == switch }.map { key.label }
+            }
+            assertEquals(mode.name, if (mode == KeyboardMode.KANA_ARTE) listOf("S") else emptyList<String>(), found)
+        }
+    }
 }

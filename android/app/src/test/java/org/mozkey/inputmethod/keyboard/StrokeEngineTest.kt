@@ -121,6 +121,9 @@ class StrokeEngineTest {
 
         /** Lifts the finger [afterMs] after the last point. */
         fun up(afterMs: Long = 100): String = engine.release(time + afterMs).romaji
+
+        /** Lifts the finger like [up] and returns the action. */
+        fun upAction(afterMs: Long = 100): KeyAction = engine.release(time + afterMs).action
     }
 
     private val standard = Grid(70f, 54f)
@@ -791,6 +794,156 @@ class StrokeEngineTest {
                 assertEquals("$g $flick", "tenn", swipe(g, "T", "E", "N", flick = flick))
                 assertEquals("$g $flick", "kenn", swipe(g, "K", "E", "N", flick = flick))
                 assertEquals("$g $flick", "nyo", swipe(g, "N", "Y", "O", flick = flick))
+            }
+        }
+    }
+
+    // ============================================ Phase 3: S → K, the 10-key digits
+
+    private val toNumbers = KeyAction.Function(FunctionKey.MODE_ARTE_NUMBER)
+
+    @Test
+    fun sToKSwitchesToTheNumbers() {
+        for (g in both) {
+            val s = stroke(g, "S").toCell("K")
+            assertTrue("$g", s.engine.switchPending)
+            assertEquals("$g", -1, s.engine.target)
+            assertEquals("$g", toNumbers, s.upAction())
+            assertEquals("$g", "", stroke(g, "S").toCell("K").up())
+            // In K's core, on its upper part, and above it (a long flick overshooting into the candidate bar).
+            val k = g.cell("K")
+            assertEquals("$g", toNumbers, stroke(g, "S").to(k.area.left + 10f, k.area.bottom - 10f).upAction())
+            assertEquals("$g", toNumbers, stroke(g, "S").to(k.area.right - 10f, k.area.bottom - 10f).upAction())
+            assertEquals("$g", toNumbers, stroke(g, "S").to(k.area.right - 2f, k.area.top + 2f).upAction())
+            assertEquals("$g", toNumbers, stroke(g, "S").to(k.area.left + 2f, k.area.top + 2f).upAction())
+            assertEquals("$g", toNumbers, stroke(g, "S").by(0f, -200f).upAction())
+            // K's lower corner next to A heads for A rather than up: the consonant alone.
+            assertEquals("$g", "s", stroke(g, "S").to(k.area.left + 2f, k.area.bottom - 2f).up())
+            // Another finger landing commits it the same way.
+            assertEquals("$g", toNumbers, stroke(g, "S").toCell("K").engine.release(null).action)
+        }
+    }
+
+    @Test
+    fun shortUpFlickOnS() {
+        for (g in both) {
+            // Out of the tap zone, still on S, within 30° of straight up (toward the left,
+            // only while nearer to up than to A: 26° on the full width, 19° on the dock).
+            val tilts = if (g === standard) listOf(-25.0, -10.0, 0.0, 10.0, 25.0) else listOf(-25.0, -10.0, 0.0, 10.0, 15.0)
+            for (tilt in tilts) {
+                val s = stroke(g, "S").flick(90.0 + tilt, 22f)
+                assertFalse("$g $tilt", s.engine.leftOrigin)
+                assertTrue("$g $tilt", s.engine.switchPending)
+                assertEquals("$g $tilt", toNumbers, s.upAction())
+            }
+            // Tilted more than 30°: the consonant alone, as before (decision 4).
+            for (tilt in listOf(-40.0, 40.0)) {
+                val s = stroke(g, "S").flick(90.0 + tilt, 24f)
+                assertFalse("$g $tilt", s.engine.inTapZone)
+                assertFalse("$g $tilt", s.engine.switchPending)
+                assertEquals("$g $tilt", "s", s.up())
+            }
+            // In the tap zone: the tap.
+            assertEquals("$g", "s", stroke(g, "S").by(0f, -12f).up())
+        }
+        // Docked, 25° to the left is nearer to A (128°) than to up: the consonant alone.
+        assertEquals("s", stroke(docked, "S").flick(115.0, 22f).up())
+    }
+
+    /**
+     * A straight stroke from S toward any target never shows the switch on the way
+     * (no "123" flash, no extra tap of feedback): on six key sizes, from nine touch-down
+     * points, with three flick thresholds. The result is checked by
+     * [strokesTowardTargetsNeverLatchAFlick].
+     */
+    @Test
+    fun strokesFromSNeverPassThroughTheSwitch() {
+        val grids = listOf(standard, docked, Grid(78f, 54f), Grid(56f, 54f), Grid(78f, 38f), Grid(42f, 81f))
+        val offsets = listOf(-0.25f, 0f, 0.25f)
+        for (g in grids) {
+            val probe = StrokeEngine(g.cells, g.index("S"), StrokeEngine.Thresholds(18f, 1f))
+            for (target in g.cells.indices) {
+                if (!probe.isTarget(target)) continue
+                for (ox in offsets) for (oy in offsets) for (flick in listOf(6f, 18f, 27f)) {
+                    val s = Stroke(g, "S", flick, ox * g.w, oy * g.h)
+                    val c = g.cells[target]
+                    val sx = s.x
+                    val sy = s.y
+                    val n = (hypot(c.centerX - sx, c.centerY - sy) / 2f).toInt().coerceAtLeast(1)
+                    for (i in 1..n) {
+                        s.to(sx + (c.centerX - sx) * i / n, sy + (c.centerY - sy) * i / n)
+                        assertFalse("$g S→${g.keys[target].label} ($ox, $oy) flick $flick", s.engine.switchPending)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Design §6.5: the switch never takes the place of a stroke or swipe from S. */
+    @Test
+    fun strokesFromSComeFirst() {
+        for (g in both) {
+            for (v in listOf("A", "I", "U", "E", "O", "Y")) {
+                assertEquals("$g S→$v", "s${v.lowercase()}", stroke(g, "S").toCell(v).up())
+            }
+            // Through K on the way back to a target: the target.
+            assertEquals("$g", "sa", stroke(g, "S").toCell("K").toCell("A").up())
+            assertEquals("$g", "sy", stroke(g, "S").toCell("K").toCell("Y").up())
+            // A vowel registered (the corner at A), then released on K: さ, not the 10-key.
+            assertEquals("$g", "sa", swipe(g, "S", "A", "K"))
+            assertEquals("$g", "sya", swipe(g, "S", "Y", "A", "K"))
+            // The flick consonant z stays itself, even released on K.
+            assertEquals("$g", "z", stroke(g, "S").by(25f, 0f).toCell("K").up())
+            assertEquals("$g", "z", stroke(g, "S").by(25f, 0f).up())
+            // Back on S: the consonant alone (the cancel).
+            assertEquals("$g", "s", stroke(g, "S").toCell("K").toCell("S").up())
+            // Sideways and down from S, released nowhere: the consonant alone.
+            assertEquals("$g", "s", stroke(g, "S").by(0f, 200f).up())
+            assertEquals("$g", "s", stroke(g, "S").toCell("N").up())
+            // Toward T is S's right flick: z, as before.
+            assertEquals("$g", "z", stroke(g, "S").toCell("T").up())
+        }
+    }
+
+    @Test
+    fun switchPendingFollowsTheFinger() {
+        for (g in both) {
+            val s = stroke(g, "S")
+            assertFalse("$g", s.engine.switchPending)
+            s.toCell("K")
+            assertTrue("$g", s.engine.switchPending)
+            s.toCell("A")
+            assertFalse("$g", s.engine.switchPending)
+            assertEquals("$g", g.index("A"), s.engine.target)
+            assertEquals("$g", "sa", s.up())
+        }
+    }
+
+    @Test
+    fun onlySHasTheSwitch() {
+        for (g in both) {
+            // The cell above, or above the keyboard: the consonant (or its up flick) as before.
+            assertEquals("$g", KeyAction.MozcChar('t'.code), stroke(g, "T").toCell("H").upAction())
+            assertEquals("$g", KeyAction.MozcChar('n'.code), stroke(g, "N").toCell("S").upAction())
+            assertEquals("$g", KeyAction.MozcChar('j'.code), stroke(g, "R").toCell("T").upAction())
+            assertEquals("$g", KeyAction.MozcChar('f'.code), stroke(g, "K").by(0f, -200f).upAction())
+            assertEquals("$g", KeyAction.MozcChar('p'.code), stroke(g, "H").by(0f, -200f).upAction())
+            for (c in listOf("K", "H", "T", "N", "R", "Y")) {
+                assertFalse("$g $c", stroke(g, c).by(0f, -22f).engine.switchPending)
+            }
+        }
+    }
+
+    @Test
+    fun sToKOnOtherKeySizesAndThresholds() {
+        for (g in listOf(Grid(78f, 54f), Grid(56f, 54f), Grid(78f, 38f), Grid(42f, 81f))) {
+            for (flick in listOf(6f, 18f, 27f)) {
+                val what = "$g $flick"
+                assertEquals(what, toNumbers, Stroke(g, "S", flick).toCell("K").upAction())
+                assertEquals(what, "sa", Stroke(g, "S", flick).toCell("A").up())
+                assertEquals(what, "sy", Stroke(g, "S", flick).toCell("Y").up())
+                // (A flick threshold wider than half the key cannot latch before leaving it.)
+                if (flick < g.w / 2f) assertEquals(what, "z", Stroke(g, "S", flick).by(30f, 0f).up())
             }
         }
     }

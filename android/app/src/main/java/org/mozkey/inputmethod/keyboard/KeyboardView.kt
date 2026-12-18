@@ -158,6 +158,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
         /** Set when this touch started on an アルテ consonant key or Y. */
         var stroke: StrokeEngine? = null
+
+        /** [StrokeEngine.switchPending] as last shown (one tap of feedback when it turns on). */
+        var switchShown = false
     }
 
     private val repeatRunnable = object : Runnable {
@@ -352,7 +355,10 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             val turn = if (pressed) touch.turn else null
             val stroke = if (pressed) touch.stroke else null
             if (stroke != null) {
-                if (!guide) {
+                if (stroke.switchPending) {
+                    // S → up / S → K: the 10-key (Phase 3); with the guide its bubble is highlighted.
+                    if (!guide) label = ArteLayout.NUMBER_SWITCH_LABEL
+                } else if (!guide) {
                     // Without the guide the key shows what a release would enter ("ぎ", "ky").
                     if (!stroke.atRest) label = ArteKana.preview(stroke.romaji())
                 } else if (stroke.leftOrigin && stroke.latchedFlick >= 0) {
@@ -461,9 +467,14 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      * (after K → O: こあ こい こう こえ こん), the target stays highlighted while it is
      * the element just registered (the finger still on Y or on vowel 1), and the result
      * bubble widens for several kana ("きょう").
+     *
+     * Phase 3: while a release would switch to the 10-key (S → K), the plain flick
+     * bubbles are shown with S's "123" bubble selected.
      */
     private fun drawStrokeGuide(canvas: Canvas, touch: ActiveTouch, stroke: StrokeEngine) {
-        if (!stroke.leftOrigin) {
+        // A pending up switch (S → K, Phase 3) keeps the flick bubbles: the "123" bubble
+        // above the key (over K) is the selected one.
+        if (!stroke.leftOrigin || stroke.switchPending) {
             drawFlickPreview(canvas, touch)
             return
         }
@@ -991,7 +1002,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     }
 
     private fun strokeChanged(touch: ActiveTouch, stroke: StrokeEngine, previousTarget: Int, previousRegistrations: Int) {
+        val switchPending = stroke.switchPending
         touch.direction = when {
+            switchPending -> Key.UP
             stroke.leftOrigin -> TURN_OFF_CENTER
             stroke.latchedFlick >= 0 -> stroke.latchedFlick
             stroke.inTapZone -> -1
@@ -1000,7 +1013,10 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         if (touch.direction != -1) timer.removeCallbacks(longPressRunnable)
         // One tap of feedback each time a target is selected or an element is registered
         // by a corner (design §1.4); the Y registered on entry comes with its target.
-        val selected = stroke.target >= 0 && stroke.target != previousTarget
+        // Likewise when a release would switch to the 10-key (S → K).
+        val selected = stroke.target >= 0 && stroke.target != previousTarget ||
+            switchPending && !touch.switchShown
+        touch.switchShown = switchPending
         if ((selected || stroke.registrations != previousRegistrations) && hapticEnabled) {
             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }

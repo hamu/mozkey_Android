@@ -63,6 +63,15 @@ import kotlin.math.min
  *  - Dwell registration ([Thresholds.dwellRegister], off by default, decision 10):
  *    resting [DWELL_MS] in a target's core registers it as an element.
  *
+ * Phase 3 (design §6.5, decision 9): the up switch of S ([Cell.upSwitch], the 10-key
+ * digits) is decided on release, never latched (on narrow keys the start of S → A
+ * leaves the tap zone upward). It fires only where a release would otherwise enter
+ * the consonant alone ([switchPending]): released in the core of the cell straight
+ * above the key (K) or above that cell, or elsewhere on K or still on the key heading
+ * up ([SWITCH_HALF_DEG], and nearer to up than to any target), out of the tap zone.
+ * A target reached (S → A, S → Y) or an element registered comes first, and a latched
+ * flick consonant (z) stays itself, so the strokes and swipes from S are unchanged.
+ *
  * Nothing is sent while the finger moves; the view fires [release]'s action once
  * (decision 1).
  */
@@ -82,6 +91,8 @@ class StrokeEngine(
         val flicks: List<Char?> = NO_FLICKS,
         /** Whether a latched flick consonant goes on to a target (false for Y's L, decision 6). */
         val flicksStroke: Boolean = true,
+        /** Fired by an up flick toward the cell above, decided on release (S: the 10-key, Phase 3). */
+        val upSwitch: KeyAction? = null,
     ) {
         val centerX: Float get() = (area.left + area.right) / 2f
         val centerY: Float get() = (area.top + area.bottom) / 2f
@@ -113,6 +124,15 @@ class StrokeEngine(
     private class Point(val time: Long, val x: Float, val y: Float)
 
     private val start = cells[origin]
+
+    /** The cell straight above the key (S → K), or -1; only for a key with an up switch. */
+    private val above: Int = if (start.upSwitch == null) {
+        -1
+    } else {
+        cells.indices
+            .filter { cells[it].centerY < start.centerY && abs(cells[it].centerX - start.centerX) < start.width / 2f }
+            .maxByOrNull { cells[it].centerY } ?: -1
+    }
 
     private var downX = 0f
     private var downY = 0f
@@ -189,6 +209,9 @@ class StrokeEngine(
 
     /** True when nothing more can be added (vowel 2 or N registered). */
     val terminal: Boolean get() = isTerminal(registered)
+
+    /** True when a release now would fire the key's [Cell.upSwitch] (S → K: the 10-key, Phase 3). */
+    val switchPending: Boolean get() = switchAt(x, y, romaji())
 
     /**
      * Whether [index] may come next after the registered elements (a target of this
@@ -298,6 +321,8 @@ class StrokeEngine(
             inCancelZone() -> consonant.toString()
             else -> romajiOf(registered, target)
         }
+        val switch = start.upSwitch
+        if (switch != null && switchAt(x, y, romaji)) return Result("", switch)
         return Result(romaji, actionFor(romaji))
     }
 
@@ -308,7 +333,8 @@ class StrokeEngine(
             ((target + 1).toLong() shl 8) or
             ((if (inTapZone) 1L else 0L) shl 16) or
             ((if (leftOrigin) 1L else 0L) shl 17) or
-            (elementsVersion.toLong() shl 18)
+            ((if (switchPending) 1L else 0L) shl 18) or
+            (elementsVersion.toLong() shl 19)
 
     private fun vowelCount(list: List<Int>): Int = list.count { cells[it].role == ArteRole.VOWEL }
 
@@ -360,6 +386,39 @@ class StrokeEngine(
             if (cells[e].isN) out.append("nn") else out.append(cells[e].letter)
         }
         return out.toString()
+    }
+
+    /**
+     * Whether a release at ([x], [y]) that would enter [romaji] fires the up switch
+     * instead (design §6.5): only in place of the bare tap consonant, out of the tap
+     * zone and without a latched flick:
+     *  - in the core of the cell above (K), or anywhere above that cell (a long flick may
+     *    overshoot into the candidate bar);
+     *  - on the rest of K or on the key itself (within its exit margin), heading within
+     *    [SWITCH_HALF_DEG] of straight up from the touch-down point **and** nearer to
+     *    straight up than to the direction of any target. The second part is the flick
+     *    latch's target rule (design §12): S → A from low on a narrow S, or
+     *    across K's corner, is a stroke on its way, so the guide does not flash "123".
+     */
+    private fun switchAt(x: Float, y: Float, romaji: String): Boolean {
+        if (start.upSwitch == null || latchedFlick >= 0 || inTapZone) return false
+        if (romaji != start.letter.toString()) return false
+        var onAbove = false
+        if (above >= 0) {
+            val a = cells[above].area
+            if (inCore(above, x, y) || (x >= a.left && x <= a.right && y < a.top)) return true
+            onAbove = a.inset(x, y) >= 0f
+        }
+        if (!onAbove && !inHold(origin, x, y)) return false
+        val angle = TurnEngine.angleOf(x - downX, y - downY)
+        val up = TurnEngine.angleDiff(angle, Dir8.N.angle)
+        if (up > SWITCH_HALF_DEG) return false
+        for (i in cells.indices) {
+            if (!isTarget(i)) continue
+            val c = cells[i]
+            if (TurnEngine.angleDiff(angle, TurnEngine.angleOf(c.centerX - downX, c.centerY - downY)) <= up) return false
+        }
+        return true
     }
 
     private fun checkTimeouts(time: Long) {
@@ -626,6 +685,9 @@ class StrokeEngine(
          * ones about 0°.
          */
         const val Y_PASS_DEG = 15f
+
+        /** The up switch on the key itself: within this many degrees of straight up (design §6.5). */
+        const val SWITCH_HALF_DEG = 30f
 
         /** How long positions are kept for the release-time undo. */
         private const val HISTORY_MS = 200L

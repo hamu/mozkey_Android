@@ -16,6 +16,7 @@ class ArteLayoutTest {
     private fun describe(action: KeyAction): String = when (action) {
         is KeyAction.MozcChar -> "char:${action.code.toChar()}"
         is KeyAction.MozcAsIs -> "asis:${action.text}"
+        is KeyAction.Function -> "fn:${action.key}"
         else -> action.toString()
     }
 
@@ -60,7 +61,10 @@ class ArteLayoutTest {
         }
     }
 
-    /** Design §2.1: the five characters of each key (center, left, up, right, down). */
+    /**
+     * Design §2.1: the five characters of each key (center, left, up, right, down).
+     * Phase 3 adds S's up flick: the 10-key digits (design §6.5, decision 9).
+     */
     @Test
     fun flicksFollowTheDesignTable() {
         val expected = mapOf(
@@ -68,7 +72,7 @@ class ArteLayoutTest {
             "K" to listOf(null, "char:f", "char:g", null),
             "H" to listOf(null, "char:p", "char:b", null),
             "Y" to listOf("char:l", null, null, null),
-            "S" to listOf(null, null, "char:z", null),
+            "S" to listOf(null, "fn:MODE_ARTE_NUMBER", "char:z", null),
             "T" to listOf(null, null, "char:d", null),
             "I" to listOf("char:q", null, null, null),
             "N" to listOf(null, null, "char:m", null),
@@ -84,7 +88,7 @@ class ArteLayoutTest {
         val labels = keys.mapValues { (_, k) -> k.flicks.map { it?.label } }
         assertEquals(listOf("c", "X", null, null), labels["A"])
         assertEquals(listOf(null, "F", "G", null), labels["K"])
-        assertEquals(listOf(null, null, "z", null), labels["S"])
+        assertEquals(listOf(null, "123", "z", null), labels["S"])
         assertEquals(listOf("v", null, "。", "〜"), labels["U"])
         assertEquals(listOf("！", null, "、", "（"), labels["E"])
         assertEquals(listOf("？", null, "ー", "）"), labels["O"])
@@ -120,6 +124,15 @@ class ArteLayoutTest {
         assertEquals('k', k.letter)
         assertEquals(listOf(null, 'f', 'g', null), k.flicks)
         assertTrue(k.flicksStroke)
+        assertNull(k.upSwitch)
+        // S: the up flick is the 10-key switch, not a consonant to latch (Phase 3).
+        val s = ArteLayout.cell(keys.getValue("S"), area)!!
+        assertEquals(listOf(null, null, 'z', null), s.flicks)
+        assertEquals(KeyAction.Function(FunctionKey.MODE_ARTE_NUMBER), s.upSwitch)
+        // No other key has a switch.
+        for (key in ArteLayout.KEYS.flatten()) {
+            if (key.label != "S") assertNull(key.label, ArteLayout.cell(key, area)!!.upSwitch)
+        }
         val y = ArteLayout.cell(keys.getValue("Y"), area)!!
         assertEquals(listOf('l', null, null, null), y.flicks)
         assertFalse(y.flicksStroke) // decision 6
@@ -147,6 +160,7 @@ class ArteLayoutTest {
         assertTrue(KeyboardMode.KANA_FLICK.isKana)
         assertTrue(KeyboardMode.KANA_QWERTY.isKana)
         assertTrue(KeyboardMode.KANA_ARTE.isKana)
+        assertTrue(KeyboardMode.KANA_ARTE_NUMBER.isKana)
         for (mode in listOf(KeyboardMode.ALPHABET, KeyboardMode.ALPHABET_FLICK, KeyboardMode.SYMBOL_1, KeyboardMode.SYMBOL_2)) {
             assertFalse(mode.name, mode.isKana)
         }

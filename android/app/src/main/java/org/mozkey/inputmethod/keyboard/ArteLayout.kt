@@ -21,10 +21,13 @@ enum class ArteRole {
  *
  * ```
  *   A (左 c・上 X)            K (上 F・右 G)   H (上 P・右 B)
- *   Y (左 L)                  S (右 z)         T (右 D)
+ *   Y (左 L)                  S (右 z・上 123) T (右 D)
  *   I (左 Q)                  N (右 M)         R (上 J・右 W)
  *   U (左 v・右 。・下 〜)    E (左 ！・右 、・下 （)   O (左 ？・右 ー・下 ）)
  * ```
+ *
+ * S's up flick (toward K) switches to the 10-key digits ([NUMBER_KEYS], design §6.5,
+ * decision 9). [StrokeEngine] decides it on release, after the strokes.
  */
 object ArteLayout {
 
@@ -76,6 +79,15 @@ object ArteLayout {
      */
     val TRIM_ACTION: KeyAction = StrokeEngine.actionFor("xtu")
 
+    /** The label of the S up flick (the 10-key digits) and of the result while it is pending. */
+    const val NUMBER_SWITCH_LABEL = "123"
+
+    /**
+     * S → up / S → K: the 10-key digits (design §6.5). Not a letter, so [cell] gives it
+     * to the stroke cell as [StrokeEngine.Cell.upSwitch], never as a latched consonant.
+     */
+    private val NUMBER_SWITCH = Flick(NUMBER_SWITCH_LABEL, KeyAction.Function(FunctionKey.MODE_ARTE_NUMBER))
+
     /** Up / down on any 10-key key: back to アルテ (the kana keyboard, design §6.5). No idle hint. */
     private val BACK_TO_KANA = Flick("あ", KeyAction.Function(FunctionKey.MODE_KANA), hint = false)
 
@@ -117,7 +129,7 @@ object ArteLayout {
         ),
         listOf(
             key("Y", 'y', ArteRole.Y, left = letter("L", 'l')),
-            key("S", 's', ArteRole.CONSONANT, right = letter("z", 'z')),
+            key("S", 's', ArteRole.CONSONANT, up = NUMBER_SWITCH, right = letter("z", 'z')),
             key("T", 't', ArteRole.CONSONANT, right = letter("D", 'd')),
         ),
         listOf(
@@ -136,7 +148,8 @@ object ArteLayout {
      * The [StrokeEngine] cell of an アルテ key placed at [area], or null for any other
      * key. The flick consonants are the letter flicks of consonant keys and of Y; only
      * the consonant keys' ones go on to a vowel (Y's L is a plain flick, decision 6).
-     * Vowel keys latch nothing: their flicks stay plain flicks.
+     * Vowel keys latch nothing: their flicks stay plain flicks. A function flick of a
+     * consonant key (S up = the 10-key) becomes the cell's [StrokeEngine.Cell.upSwitch].
      */
     fun cell(key: Key, area: TrimTracker.Area): StrokeEngine.Cell? {
         val role = key.arte ?: return null
@@ -148,6 +161,7 @@ object ArteLayout {
                 (key.flicks.getOrNull(i)?.action as? KeyAction.MozcChar)?.code?.toChar()?.takeIf { it in 'a'..'z' }
             }
         }
-        return StrokeEngine.Cell(area, role, letter, flicks, flicksStroke = role == ArteRole.CONSONANT)
+        val upSwitch = if (role == ArteRole.CONSONANT) key.flicks.getOrNull(Key.UP)?.action as? KeyAction.Function else null
+        return StrokeEngine.Cell(area, role, letter, flicks, flicksStroke = role == ArteRole.CONSONANT, upSwitch = upSwitch)
     }
 }

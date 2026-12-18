@@ -18,7 +18,7 @@
 
     <string name="settings_input">入力</string>
     <string name="settings_kana_layout">かな配列</string>
-    <string name="settings_kana_layout_note">フリック: 12 キーのフリック入力。QWERTY: ローマ字入力。アルテ: 12 キーのローマ字配列で、子音キーから母音キーへ指を滑らせて離すと 1 文字（K→I で「き」、K→Y で「ky」）。子音キーを上・右にフリックすると濁音などの子音（K→右 で G）になり、そのまま母音へ滑らせられます。</string>
+    <string name="settings_kana_layout_note">フリック: 12 キーのフリック入力。QWERTY: ローマ字入力。アルテ: 12 キーのローマ字配列で、子音キーから母音キーへ指を滑らせて離すと 1 文字（K→I で「き」、K→Y で「ky」）。子音キーを上・右にフリックすると濁音などの子音（K→右 で G）になり、そのまま母音へ滑らせられます。S キーを上（K）へフリックすると数字のテンキーになり、テンキーのキーを上下にフリックするとアルテに戻ります。</string>
     <string name="settings_kana_layout_flick">フリック</string>
     <string name="settings_kana_layout_qwerty">QWERTY</string>
     <string name="settings_kana_layout_arte">アルテ</string>
