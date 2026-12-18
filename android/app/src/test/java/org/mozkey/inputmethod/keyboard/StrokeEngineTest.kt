@@ -10,6 +10,7 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Synthetic paths over the アルテ 12-key area in "pixels" with 1 px = 1 dp and the
@@ -82,6 +83,22 @@ class StrokeEngineTest {
 
         fun toCell(label: String, step: Float = 2f, dt: Long = 8): Stroke =
             grid.cell(label).let { to(it.centerX, it.centerY, step, dt) }
+
+        /** Toward the middle of [label] in about 3 px steps, each point off by up to [amp] px. */
+        fun toCellShaky(label: String, random: Random, amp: Float = 1f): Stroke {
+            val c = grid.cell(label)
+            val sx = x
+            val sy = y
+            val n = (hypot(c.centerX - sx, c.centerY - sy) / 3f).toInt().coerceAtLeast(1)
+            for (i in 1..n) {
+                to(
+                    sx + (c.centerX - sx) * i / n + random.nextFloat() * 2f * amp - amp,
+                    sy + (c.centerY - sy) * i / n + random.nextFloat() * 2f * amp - amp,
+                    step = 10f,
+                )
+            }
+            return this
+        }
 
         /** A flick of [length] px at [degrees] (counterclockwise from east, y up). */
         fun flick(degrees: Double, length: Float = 30f): Stroke {
@@ -493,5 +510,286 @@ class StrokeEngineTest {
             stroke(standard, "K").toCell("I").let { it.engine.release(it.time + 100).action },
         )
         assertEquals(KeyAction.MozcSequence(intArrayOf('g'.code, 'y'.code)), StrokeEngine.actionFor("gy"))
+    }
+
+    // ======================================================== Phase 2: swipes
+
+    /** A stroke from [key] through the middles of [cells], released on the last one. */
+    private fun swipe(g: Grid, key: String, vararg cells: String, flick: Float = 18f): String {
+        val s = stroke(g, key, flick)
+        for (c in cells) s.toCell(c)
+        return s.up()
+    }
+
+    /** What a swipe through the middles of [cells] spells when every middle cell counts. */
+    private fun drawn(key: String, cells: List<String>): String {
+        val out = StringBuilder(if (key == "Y" && cells[0] == "I") "" else key.lowercase())
+        for (c in cells) out.append(if (c == "N") "nn" else c.lowercase())
+        return out.toString()
+    }
+
+    @Test
+    fun designExamples() {
+        for (g in both) {
+            // Design §6.2's table.
+            assertEquals("$g", "kou", swipe(g, "K", "O", "U"))
+            assertEquals("$g", "kyou", swipe(g, "K", "Y", "O", "U"))
+            assertEquals("$g", "tenn", swipe(g, "T", "E", "N"))
+            assertEquals("$g", "kenn", swipe(g, "K", "E", "N"))
+            assertEquals("$g", "kau", swipe(g, "K", "A", "U"))
+            assertEquals("$g", "ki", swipe(g, "K", "Y", "I"))
+            assertEquals("$g", "kou", swipe(g, "K", "O", "U", "N"))
+            assertEquals("$g", "ke", swipe(g, "K", "E", "S"))
+        }
+    }
+
+    @Test
+    fun vowelPairs() {
+        for (g in both) {
+            assertEquals("$g", "kai", swipe(g, "K", "A", "I"))
+            assertEquals("$g", "koi", swipe(g, "K", "O", "I"))
+            assertEquals("$g", "sae", swipe(g, "S", "A", "E"))
+            assertEquals("$g", "hou", swipe(g, "H", "O", "U"))
+            assertEquals("$g", "rio", swipe(g, "R", "I", "O"))
+            // Flick consonants go on the same way.
+            assertEquals("$g", "gou", stroke(g, "K").by(25f, 0f).toCell("O").toCell("U").up())
+            assertEquals("$g", "zai", stroke(g, "S").by(25f, 0f).toCell("A").toCell("I").up())
+            // Y as the consonant; Y → I stays a plain い.
+            assertEquals("$g", "you", swipe(g, "Y", "O", "U"))
+            assertEquals("$g", "yenn", swipe(g, "Y", "E", "N"))
+            assertEquals("$g", "inn", swipe(g, "Y", "I", "N"))
+        }
+    }
+
+    @Test
+    fun punctuationPairsAreVowelPairsAfterAConsonant() {
+        // Decision 3: E → O, E → U, U → E, O → E after a consonant are けお・けう・くえ・こえ.
+        assertFalse(ArteLayout.PUNCTUATION_PAIRS_AFTER_CONSONANT)
+        for ((from, to) in ArteLayout.VOWEL_PAIR_PUNCTUATION.keys) {
+            assertTrue("$from$to", ArteLayout.isVowelPairAfterConsonant(from, to))
+        }
+        for (g in both) {
+            assertEquals("$g", "keo", swipe(g, "K", "E", "O"))
+            assertEquals("$g", "keu", swipe(g, "K", "E", "U"))
+            assertEquals("$g", "kue", swipe(g, "K", "U", "E"))
+            assertEquals("$g", "koe", swipe(g, "K", "O", "E"))
+            assertEquals("$g", "goe", stroke(g, "K").by(25f, 0f).toCell("O").toCell("E").up())
+        }
+    }
+
+    @Test
+    fun vowelThenN() {
+        for (g in both) {
+            assertEquals("$g", "kann", swipe(g, "K", "A", "N"))
+            assertEquals("$g", "honn", swipe(g, "H", "O", "N"))
+            assertEquals("$g", "kyann", swipe(g, "K", "Y", "A", "N"))
+            assertEquals("$g", "kyunn", swipe(g, "K", "Y", "U", "N"))
+            assertEquals("$g", "menn", stroke(g, "N").by(25f, 0f).toCell("E").toCell("N").up())
+            // From N: after vowel 1, N's own cell is ん (not the cancel).
+            assertEquals("$g", "nann", swipe(g, "N", "A", "N"))
+            assertEquals("$g", "nenn", swipe(g, "N", "E", "N"))
+            // Before a vowel, N is not a target.
+            assertEquals("$g", "k", swipe(g, "K", "N"))
+            assertEquals(
+                "$g", KeyAction.MozcSequence(intArrayOf('t'.code, 'e'.code, 'n'.code, 'n'.code)),
+                stroke(g, "T").toCell("E").toCell("N").let { it.engine.release(it.time + 100).action },
+            )
+            assertEquals("$g", "てん", ArteKana.preview(swipe(g, "T", "E", "N")))
+        }
+    }
+
+    @Test
+    fun atMostTwoVowelsAndNoNAfterThem() {
+        for (g in both) {
+            // A third vowel and N after two vowels are ignored (the corner at U ends the swipe).
+            assertEquals("$g", "kau", swipe(g, "K", "A", "U", "O", "A"))
+            assertEquals("$g", "keu", swipe(g, "K", "E", "U", "N"))
+            assertEquals("$g", "kou", swipe(g, "K", "O", "U", "N"))
+            // Vowel + N ends it as well (the corner at N toward I).
+            assertEquals("$g", "tenn", swipe(g, "T", "E", "N", "I"))
+            val s = stroke(g, "K").toCell("O").toCell("U").by(10f, -14f)
+            assertTrue("$g", s.engine.terminal)
+            assertEquals("$g", emptyList<Int>(), s.engine.targets())
+            assertEquals("$g", "kou", s.engine.romaji())
+        }
+    }
+
+    @Test
+    fun vowelsCrossedInAStraightLineAreIgnored() {
+        for (g in both) {
+            // O → U crosses E; A → U crosses Y and I; Y → O crosses N.
+            val s = stroke(g, "K").toCell("O").toCell("U")
+            assertTrue("$g", g.index("E") in s.seen)
+            assertEquals("$g", "kou", s.up())
+            assertEquals("$g", "kau", swipe(g, "K", "A", "U"))
+            assertEquals("$g", "kyo", swipe(g, "K", "Y", "O"))
+            // Nearly straight on through a vowel: not a corner (design §6.2 limit).
+            assertEquals("$g", "ku", swipe(g, "K", "I", "U"))
+            assertEquals("$g", "yu", swipe(g, "Y", "I", "U"))
+        }
+    }
+
+    @Test
+    fun aYStraightThroughIsDropped() {
+        // From low on N, a straight stroke to A crosses Y's core: still な, not にゃ.
+        val s = Stroke(standard, "N", dy = 0.25f * standard.h).toCell("A")
+        assertTrue(standard.index("Y") in s.seen)
+        assertEquals("na", s.up())
+        for (g in both) {
+            for (dy in listOf(0f, 0.25f, -0.25f)) {
+                for (dx in listOf(0f, 0.25f, -0.25f)) {
+                    assertEquals("$g $dx $dy", "na", Stroke(g, "N", dx = dx * g.w, dy = dy * g.h).toCell("A").up())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun yoon() {
+        for (g in both) {
+            for (c in listOf("K", "H", "S", "T", "N", "R")) {
+                for (v in listOf("A", "U", "O")) {
+                    val expected = "${c.lowercase()}y${v.lowercase()}"
+                    assertEquals("$g $c→Y→$v", expected, swipe(g, c, "Y", v))
+                }
+                // Y before I / E is dropped.
+                assertEquals("$g $c→Y→I", "${c.lowercase()}i", swipe(g, c, "Y", "I"))
+                assertEquals("$g $c→Y→E", "${c.lowercase()}e", swipe(g, c, "Y", "E"))
+            }
+            assertEquals("$g", "gyou", stroke(g, "K").by(25f, 0f).toCell("Y").toCell("O").toCell("U").up())
+            // Phase 1 stays: released on Y = "ky"; Y and then nowhere = the consonant.
+            assertEquals("$g", "ky", swipe(g, "K", "Y"))
+            assertEquals("$g", "k", stroke(g, "K").toCell("Y").by(-200f, 0f).up())
+            // N → Y → O crosses N on the way back: にょ.
+            assertEquals("$g", "nyo", swipe(g, "N", "Y", "O"))
+            assertEquals(
+                "$g", KeyAction.MozcSequence(intArrayOf('k'.code, 'y'.code, 'o'.code, 'u'.code)),
+                stroke(g, "K").toCell("Y").toCell("O").toCell("U").let { it.engine.release(it.time + 100).action },
+            )
+            assertEquals("$g", "きょう", ArteKana.preview(swipe(g, "K", "Y", "O", "U")))
+        }
+    }
+
+    @Test
+    fun backOnTheKey() {
+        for (g in both) {
+            // Released on the key: the consonant alone.
+            assertEquals("$g", "k", swipe(g, "K", "O", "U", "K"))
+            // Turning back on the key drops the elements (K → O, back to K, then A = か).
+            assertEquals("$g", "ka", swipe(g, "K", "O", "K", "A"))
+            // Crossing it keeps them (S → A → O crosses S).
+            assertEquals("$g", "sao", swipe(g, "S", "A", "O"))
+            assertEquals("$g", "yau", swipe(g, "Y", "A", "U"))
+            // Resting on it drops them.
+            assertEquals("$g", "so", stroke(g, "S").toCell("A").toCell("S").rest(130).toCell("O").up())
+            assertEquals("$g", "sao", stroke(g, "S").toCell("A").toCell("S").rest(60).toCell("O").up())
+        }
+    }
+
+    @Test
+    fun cancelDeadlineForTheTimer() {
+        val s = stroke(standard, "S").toCell("A").by(0f, 16f) // a corner in A: registered
+        assertEquals(listOf(standard.index("A")), s.engine.elements)
+        s.toCell("S")
+        val deadline = s.engine.nextDeadline()!!
+        assertFalse(s.engine.tick(deadline - 1))
+        assertEquals(1, s.engine.elements.size)
+        assertTrue(s.engine.tick(deadline))
+        assertEquals(emptyList<Int>(), s.engine.elements)
+    }
+
+    @Test
+    fun stateShownByTheSwipeGuide() {
+        for (g in both) {
+            val s = stroke(g, "K").toCell("O")
+            assertEquals("$g", emptyList<Int>(), s.engine.elements)
+            assertEquals("$g", 0, s.engine.registrations)
+            // The corner in O registers it; the finger is still in O.
+            s.by(-16f, 0f)
+            assertEquals("$g", listOf(g.index("O")), s.engine.elements)
+            assertEquals("$g", 1, s.engine.registrations)
+            assertEquals("$g", g.index("O"), s.engine.target)
+            assertEquals("$g", "ko", s.engine.romaji())
+            assertEquals("$g", listOf("A", "I", "N", "U", "E").map(g::index), s.engine.targets())
+            assertEquals("$g", "kou", s.engine.romajiAt(g.index("U")))
+            assertEquals("$g", "konn", s.engine.romajiAt(g.index("N")))
+            assertEquals("$g", "こん", ArteKana.preview(s.engine.romajiAt(g.index("N"))))
+            assertFalse("$g", s.engine.terminal)
+            s.toCell("U")
+            assertEquals("$g", "kou", s.engine.romaji())
+            assertEquals("$g", "こう", ArteKana.preview(s.engine.romaji()))
+            // Y: registered on entry, targets are the vowels.
+            val y = stroke(g, "K").toCell("Y")
+            assertEquals("$g", listOf(g.index("Y")), y.engine.elements)
+            assertEquals("$g", g.index("Y"), y.engine.target)
+            assertEquals("$g", listOf("A", "I", "U", "E", "O").map(g::index), y.engine.targets())
+            assertEquals("$g", listOf("kya", "ki", "kyu", "ke", "kyo"), y.engine.targets().map(y.engine::romajiAt))
+            assertEquals("$g", "ky", y.engine.romaji())
+        }
+    }
+
+    /**
+     * Every swipe the rules allow (consonant or Y, then vowel + vowel / N, or Y + A / U /
+     * O + vowel / N), drawn through the middles of the cells, spells what was drawn
+     * whenever each middle cell is a real corner (50° or more, Y 20° or more). The few
+     * nearly straight ones (K → I → U …) are left out; see
+     * [vowelsCrossedInAStraightLineAreIgnored].
+     */
+    @Test
+    fun everySwipeThroughRealCorners() {
+        for (g in both) {
+            var checked = 0
+            for (c in listOf("K", "H", "S", "T", "N", "R", "Y")) {
+                val swipes = ArrayList<List<String>>()
+                for (v1 in listOf("A", "I", "U", "E", "O")) {
+                    for (v2 in listOf("A", "I", "U", "E", "O", "N")) if (v2 != v1) swipes.add(listOf(v1, v2))
+                    if (c != "Y" && v1 in listOf("A", "U", "O")) {
+                        swipes.add(listOf("Y", v1))
+                        for (v2 in listOf("A", "I", "U", "E", "O", "N")) if (v2 != v1) swipes.add(listOf("Y", v1, v2))
+                    }
+                }
+                for (cells in swipes) {
+                    val points = (listOf(c) + cells).map { g.cell(it).centerX to g.cell(it).centerY }
+                    val corners = (1 until points.size - 1).all { k ->
+                        val (px, py) = points[k - 1]
+                        val (qx, qy) = points[k]
+                        val (rx, ry) = points[k + 1]
+                        val bend = TurnEngine.angleDiff(TurnEngine.angleOf(qx - px, qy - py), TurnEngine.angleOf(rx - qx, ry - qy))
+                        bend >= if (cells[k - 1] == "Y") 20f else 50f
+                    }
+                    if (!corners) continue
+                    checked++
+                    assertEquals("$g $c→${cells.joinToString("→")}", drawn(c, cells), swipe(g, c, *cells.toTypedArray()))
+                }
+            }
+            assertTrue("$g $checked", checked > 700)
+        }
+    }
+
+    @Test
+    fun shakyFingers() {
+        for (g in both) {
+            for (seed in 0 until 6) {
+                val r = Random(seed)
+                assertEquals("$g $seed", "kyou", stroke(g, "K").toCellShaky("Y", r).toCellShaky("O", r).toCellShaky("U", r).up())
+                assertEquals("$g $seed", "kou", stroke(g, "K").toCellShaky("O", r).toCellShaky("U", r).up())
+                assertEquals("$g $seed", "tenn", stroke(g, "T").toCellShaky("E", r).toCellShaky("N", r).up())
+                assertEquals("$g $seed", "ku", stroke(g, "K").toCellShaky("U", r).up())
+                assertEquals("$g $seed", "na", stroke(g, "N").toCellShaky("A", r).up())
+            }
+        }
+    }
+
+    @Test
+    fun swipesOnOtherKeySizesAndThresholds() {
+        for (g in listOf(Grid(78f, 54f), Grid(56f, 54f), Grid(78f, 38f))) {
+            for (flick in listOf(6f, 18f, 27f)) {
+                assertEquals("$g $flick", "kyou", swipe(g, "K", "Y", "O", "U", flick = flick))
+                assertEquals("$g $flick", "kou", swipe(g, "K", "O", "U", flick = flick))
+                assertEquals("$g $flick", "tenn", swipe(g, "T", "E", "N", flick = flick))
+                assertEquals("$g $flick", "kenn", swipe(g, "K", "E", "N", flick = flick))
+                assertEquals("$g $flick", "nyo", swipe(g, "N", "Y", "O", flick = flick))
+            }
+        }
     }
 }
