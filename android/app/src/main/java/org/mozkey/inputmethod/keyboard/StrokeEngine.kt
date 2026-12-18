@@ -1,16 +1,18 @@
 package org.mozkey.inputmethod.keyboard
 
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
 
 /**
  * アルテ stroke recognizer for one touch that starts on a consonant key or Y (design
- * §3, Phase 1: consonant → vowel, consonant → Y). Plain Kotlin without Android types,
- * so it can be unit tested with synthetic paths; the view feeds it every touch point
+ * §3 and §6; Phase 1: consonant → vowel, consonant → Y; Phase 2: the swipe
+ * `consonant (Y)? vowel1 (vowel2 | N)?`). Plain Kotlin without Android types, so it
+ * can be unit tested with synthetic paths; the view feeds it every touch point
  * (historical points included) in pixels, in the coordinates of the [cells].
  *
- * Rules:
+ * Phase 1 rules (unchanged):
  *  - Tap zone: within [Thresholds.flick] of the touch-down point on both axes (the
  *    plain flick rule). Released there = the tap consonant ("k"), whatever happened
  *    before (decision 5 (b)).
@@ -24,19 +26,42 @@ import kotlin.math.min
  *    vowel never removes it. Only resting [UNLATCH_DWELL_MS] in the tap zone, or a
  *    release there, does (decision 5). After the finger has left the key the latch
  *    is fixed.
- *  - Target: a vowel cell, or the Y cell when the stroke did not start on Y. It is
- *    selected when the finger enters its core (the cell shrunk by [enterInset]) and
- *    kept until the finger leaves the cell grown by [exitMargin], or enters another
- *    target's core. Consonant cells are never targets. Back in the key's own core =
- *    no target (cancel). Inside the tap zone there is no target either.
- *  - Release: tap zone → tap consonant; on a target → consonant + its letter ("ki",
- *    "gi", "ky"); anywhere else → the consonant alone (decision 4). Target changes in
- *    the last [RELEASE_IGNORE_MS] are undone when they moved the finger away from a
- *    target by less than the flick distance (a slip while lifting); a target reached
- *    from nowhere, or a fast stroke that just arrived, is kept.
+ *  - Target (the last element, decided by where the finger lifts): a cell that may
+ *    come next ([isTarget]). It is selected when the finger enters its core (the cell
+ *    shrunk by [enterInset]) and kept until the finger leaves the cell grown by
+ *    [exitMargin], or enters another target's core. Inside the tap zone, or back in
+ *    the key's own core, there is no target (a release there = the consonant alone).
+ *  - Release: tap zone → tap consonant; otherwise consonant + the registered elements
+ *    + the target ("ki", "gi", "ky", "kyou"); without either, the consonant alone
+ *    (decision 4). Target changes in the last [RELEASE_IGNORE_MS] are undone when
+ *    they moved the finger away from a target by less than the flick distance (a slip
+ *    while lifting); a target reached from nowhere, or a fast stroke that just
+ *    arrived, is kept.
+ *
+ * Phase 2 rules (design §6.1, §6.2; implementation notes §14):
+ *  - Elements: after the consonant, Y (only right after it, and not when the stroke
+ *    started on Y), then vowel 1, then vowel 2 (another vowel) or N (ん, sent as "nn").
+ *    After vowel 2 or N nothing more is added (two vowels at most, no 2 vowels + N).
+ *    Pairs listed in [ArteLayout.VOWEL_PAIR_PUNCTUATION] are vowel pairs here unless
+ *    [ArteLayout.PUNCTUATION_PAIRS_AFTER_CONSONANT] is switched (decision 3).
+ *  - Middle elements are registered only by a corner: the path is followed as
+ *    segments with a pivot (the farthest point while the finger keeps within
+ *    [CORNER_DEG] of the segment's heading); moving [Thresholds.turn] from the pivot
+ *    at [CORNER_DEG] or more off the heading (fold-backs included) is a corner, and
+ *    a vowel (or N) whose core holds the pivot is registered. A vowel crossed in a
+ *    straight line is not.
+ *  - Y is registered as soon as it becomes the target (core entry) and is dropped
+ *    when no A / U / O follows it (K → Y → I = "ki"). It is also dropped when the
+ *    path went straight through it ([Y_PASS_DEG]): a straight stroke toward A from
+ *    a point low on N crosses Y's core, and must stay "na".
+ *  - Back on the key: there is no target while the finger is in the key's core or
+ *    the tap zone, and a release there drops everything. The registered elements are
+ *    dropped there only by a corner, or by resting [CANCEL_DWELL_MS]; a stroke that
+ *    merely crosses its own key (N → Y → O, S → A → O) keeps them. When the stroke
+ *    started on N and has vowel 1, N's own cell is the ん target instead (N → A → N
+ *    = "nann").
  *  - Dwell registration ([Thresholds.dwellRegister], off by default, decision 10):
- *    resting [DWELL_MS] in a target's core registers it, so a release that then slips
- *    off to a place without a target still enters it.
+ *    resting [DWELL_MS] in a target's core registers it as an element.
  *
  * Nothing is sent while the finger moves; the view fires [release]'s action once
  * (decision 1).
@@ -62,19 +87,28 @@ class StrokeEngine(
         val centerY: Float get() = (area.top + area.bottom) / 2f
         val width: Float get() = area.right - area.left
         val height: Float get() = area.bottom - area.top
+
+        /** The N key: ん after a vowel (Phase 2). */
+        val isN: Boolean get() = role == ArteRole.CONSONANT && letter == 'n'
     }
 
-    /** [flick] in pixels; [density] = pixels per dp (for the dp limits of the insets). */
+    /**
+     * [flick] and [turn] in pixels; [density] = pixels per dp (for the dp limits).
+     * [turn] is the corner distance, by default TurnEngine's turn distance for the
+     * flick threshold (clamp(0.8 × flick, 12 dp, 28 dp)).
+     */
     class Thresholds(
         val flick: Float,
         val density: Float,
         val dwellRegister: Boolean = false,
+        val turn: Float = TurnEngine.turnThresholdDp(flick / density) * density,
     )
 
     /** What a release enters: [romaji] as sent to Mozc, and the action that sends it. */
     class Result(val romaji: String, val action: KeyAction)
 
-    private class Change(val time: Long, val previous: Int)
+    /** The state before a change, for the release-time undo. */
+    private class Change(val time: Long, val previous: Int, val previousElements: List<Int>)
 
     private class Point(val time: Long, val x: Float, val y: Float)
 
@@ -102,7 +136,7 @@ class StrokeEngine(
     var leftOrigin = false
         private set
 
-    /** The selected target cell, or -1. */
+    /** The selected target cell (the last element if the finger lifts now), or -1. */
     var target = -1
         private set
 
@@ -111,12 +145,38 @@ class StrokeEngine(
     private var restX = 0f
     private var restY = 0f
 
-    /** A target registered by dwelling ([Thresholds.dwellRegister]), or -1. */
-    var registered = -1
+    private val registered = ArrayList<Int>()
+
+    /** The registered elements after the consonant (cell indices: Y, vowels, N), in order. */
+    val elements: List<Int> get() = registered
+
+    /** Bumped on every change of [elements] (redraws). */
+    var elementsVersion = 0
+        private set
+
+    /** Counts the elements registered by a corner or by dwelling (the view's feedback). */
+    var registrations = 0
         private set
 
     private val changes = ArrayList<Change>()
     private val recent = ArrayDeque<Point>()
+
+    // Corner tracking (Phase 2): the current segment's start, pivot and heading.
+    private var segmentX = 0f
+    private var segmentY = 0f
+    private var pivotX = 0f
+    private var pivotY = 0f
+    private var headingX = 0f
+    private var headingY = 0f
+    private var hasHeading = false
+
+    // Straight passes through Y: the deepest point in Y and where its segment began.
+    private var yTracking = false
+    private var yDeepInset = 0f
+    private var yDeepX = 0f
+    private var yDeepY = 0f
+    private var ySegmentX = 0f
+    private var ySegmentY = 0f
 
     /** The consonant a release would send: the latched flick consonant, else the key's own. */
     val consonant: Char get() = (if (latchedFlick >= 0) start.flicks[latchedFlick] else null) ?: start.letter
@@ -127,35 +187,32 @@ class StrokeEngine(
     /** True while nothing has happened yet (a release now is the tap consonant). */
     val atRest: Boolean get() = inTapZone && latchedFlick < 0 && !leftOrigin
 
-    /** Whether [index] is a target of this stroke. */
-    fun isTarget(index: Int): Boolean {
-        if (index == origin) return false
-        return when (cells[index].role) {
-            ArteRole.VOWEL -> true
-            ArteRole.Y -> start.role != ArteRole.Y
-            ArteRole.CONSONANT -> false
-        }
-    }
+    /** True when nothing more can be added (vowel 2 or N registered). */
+    val terminal: Boolean get() = isTerminal(registered)
 
-    /** The targets of this stroke (for the guide), in cell order. */
+    /**
+     * Whether [index] may come next after the registered elements (a target of this
+     * stroke). Phase 1 (nothing registered): the vowels, and Y unless the stroke
+     * started on Y.
+     */
+    fun isTarget(index: Int): Boolean = isNext(index, registered)
+
+    /** The cells that may come next (for the guide), in cell order. */
     fun targets(): List<Int> = if (canStroke) cells.indices.filter(::isTarget) else emptyList()
 
     /**
-     * The romaji a release at [index] would send (also what the guide shows). Y → I
-     * sends a plain "i" (い), not "yi" (yい: the table has no "yi"; owner's check of
-     * 2026-12-18). Only a stroke that starts on Y sends y + vowel, so K → Y = "ky" and
-     * the Y tap "y" are not affected.
+     * The romaji a release at [index] would send (also what the guide shows), after
+     * the registered elements. Y → I sends a plain "i" (い), not "yi" (yい: the
+     * table has no "yi"; owner's check of 2026-12-18). Only a stroke that starts on Y
+     * sends y + vowel, so K → Y = "ky" and the Y tap "y" are not affected.
      */
-    fun romajiAt(index: Int): String {
-        val vowel = cells[index].letter
-        return if (consonant == 'y' && vowel == 'i') "i" else "$consonant$vowel"
-    }
+    fun romajiAt(index: Int): String = romajiOf(registered, index)
 
     /** The romaji a release now would send (without the release-time undo). */
-    fun romaji(): String {
-        if (inTapZone) return start.letter.toString()
-        val effective = effectiveTarget(target)
-        return if (effective >= 0) romajiAt(effective) else consonant.toString()
+    fun romaji(): String = when {
+        inTapZone && !originOpen() -> start.letter.toString()
+        !canStroke || inCancelZone() -> consonant.toString()
+        else -> romajiOf(registered, target)
     }
 
     fun down(x: Float, y: Float, time: Long) {
@@ -168,6 +225,10 @@ class StrokeEngine(
         restY = y
         restSince = time
         recent.addLast(Point(time, x, y))
+        segmentX = x
+        segmentY = y
+        pivotX = x
+        pivotY = y
     }
 
     /** Returns true when the state shown by the guide changed. */
@@ -188,6 +249,8 @@ class StrokeEngine(
         // already past the key's edge still latches.
         if (!inZone && !leftOrigin) classify(dx, dy)
         if (!leftOrigin && !inHold(origin, x, y)) leftOrigin = true
+        trackCorner(x, y, time)
+        trackY(x, y, time)
         updateTarget(time)
         if (hypot(x - restX, y - restY) > REST_RADIUS_DP * thresholds.density) {
             restX = x
@@ -198,8 +261,8 @@ class StrokeEngine(
     }
 
     /**
-     * Applies the timeouts (unlatch by resting, dwell registration) while the finger
-     * does not move. Returns true when the state shown by the guide changed.
+     * Applies the timeouts (unlatch and cancel by resting, dwell registration) while
+     * the finger does not move. Returns true when the state shown by the guide changed.
      */
     fun tick(time: Long): Boolean {
         val before = snapshot()
@@ -210,10 +273,13 @@ class StrokeEngine(
     /** When [tick] could next change something, or null. */
     fun nextDeadline(): Long? {
         var deadline: Long? = null
-        if (latchedFlick >= 0 && inTapZone) deadline = maxOf(restSince, tapZoneSince) + UNLATCH_DWELL_MS
-        if (thresholds.dwellRegister && target >= 0 && registered != target && inCore(target, x, y)) {
-            val d = restSince + DWELL_MS
-            deadline = if (deadline == null) d else minOf(deadline, d)
+        fun add(d: Long) {
+            deadline = deadline?.let { minOf(it, d) } ?: d
+        }
+        if (latchedFlick >= 0 && inTapZone && !originOpen()) add(maxOf(restSince, tapZoneSince) + UNLATCH_DWELL_MS)
+        if (registered.isNotEmpty() && inCancelZone()) add(restSince + CANCEL_DWELL_MS)
+        if (thresholds.dwellRegister && target >= 0 && isTarget(target) && inCore(target, x, y)) {
+            add(restSince + DWELL_MS)
         }
         return deadline
     }
@@ -224,12 +290,13 @@ class StrokeEngine(
      */
     fun release(time: Long?): Result {
         if (time != null) checkTimeouts(time)
+        val undone = if (time != null) undoSlip(time) else null
         val romaji = when {
-            inTapZone -> start.letter.toString()
-            else -> {
-                val effective = effectiveTarget(if (time != null) undoSlip(time) else target)
-                if (effective >= 0) romajiAt(effective) else consonant.toString()
-            }
+            inTapZone && !originOpen() -> start.letter.toString()
+            !canStroke -> consonant.toString()
+            undone != null -> romajiOf(undone.previousElements, undone.previous)
+            inCancelZone() -> consonant.toString()
+            else -> romajiOf(registered, target)
         }
         return Result(romaji, actionFor(romaji))
     }
@@ -239,25 +306,77 @@ class StrokeEngine(
     private fun snapshot(): Long =
         (latchedFlick + 1).toLong() or
             ((target + 1).toLong() shl 8) or
-            ((registered + 1).toLong() shl 16) or
-            ((if (inTapZone) 1L else 0L) shl 24) or
-            ((if (leftOrigin) 1L else 0L) shl 25)
+            ((if (inTapZone) 1L else 0L) shl 16) or
+            ((if (leftOrigin) 1L else 0L) shl 17) or
+            (elementsVersion.toLong() shl 18)
 
-    private fun effectiveTarget(selected: Int): Int = when {
-        !canStroke -> -1
-        selected >= 0 -> selected
-        else -> registered
+    private fun vowelCount(list: List<Int>): Int = list.count { cells[it].role == ArteRole.VOWEL }
+
+    private fun isTerminal(list: List<Int>): Boolean {
+        val vowels = vowelCount(list)
+        return vowels >= 2 || (vowels == 1 && cells[list.last()].isN)
+    }
+
+    /** Whether [index] may follow [list] (design §6.1). */
+    private fun isNext(index: Int, list: List<Int>): Boolean {
+        if (isTerminal(list)) return false
+        val cell = cells[index]
+        val firstVowel = list.firstOrNull { cells[it].role == ArteRole.VOWEL }
+        return when (cell.role) {
+            ArteRole.VOWEL -> when {
+                firstVowel == null -> true
+                else -> index != firstVowel &&
+                    ArteLayout.isVowelPairAfterConsonant(cells[firstVowel].letter, cell.letter)
+            }
+            ArteRole.Y -> index != origin && start.role != ArteRole.Y && list.isEmpty()
+            ArteRole.CONSONANT -> cell.isN && firstVowel != null
+        }
+    }
+
+    /** True when the key the stroke started on is a target now (N after vowel 1: ん). */
+    private fun originOpen(): Boolean = canStroke && isTarget(origin)
+
+    /** Back in the tap zone or the key's own core, where a release enters the consonant alone. */
+    private fun inCancelZone(): Boolean = (inTapZone || inCore(origin, x, y)) && !originOpen()
+
+    /**
+     * Consonant + [list] + [end] (when it is not already the last element), with the
+     * Y rules: Y stays only before A / U / O, or as the last element when the finger
+     * is on it ([end]); a stroke from Y to I sends "i". N is sent as "nn".
+     */
+    private fun romajiOf(list: List<Int>, end: Int): String {
+        val seq = if (end >= 0 && list.lastOrNull() != end) list + end else list
+        val kept = seq.filterIndexed { p, e ->
+            if (cells[e].role != ArteRole.Y) return@filterIndexed true
+            val next = seq.getOrNull(p + 1)
+            if (next == null) e == end else cells[next].letter in Y_VOWELS && cells[next].role == ArteRole.VOWEL
+        }
+        val out = StringBuilder()
+        val first = kept.firstOrNull()?.let { cells[it] }
+        if (!(consonant == 'y' && first != null && first.role == ArteRole.VOWEL && first.letter == 'i')) {
+            out.append(consonant)
+        }
+        for (e in kept) {
+            if (cells[e].isN) out.append("nn") else out.append(cells[e].letter)
+        }
+        return out.toString()
     }
 
     private fun checkTimeouts(time: Long) {
         // Resting in the tap zone (passing through it on the way to a vowel does not count).
-        if (latchedFlick >= 0 && inTapZone && time - maxOf(restSince, tapZoneSince) >= UNLATCH_DWELL_MS) {
+        if (latchedFlick >= 0 && inTapZone && !originOpen() &&
+            time - maxOf(restSince, tapZoneSince) >= UNLATCH_DWELL_MS
+        ) {
             latchedFlick = -1
         }
-        if (thresholds.dwellRegister && target >= 0 && registered != target &&
+        // Resting back on the key drops what was registered (crossing it does not).
+        if (registered.isNotEmpty() && inCancelZone() && time - restSince >= CANCEL_DWELL_MS) {
+            clearElements(time)
+        }
+        if (thresholds.dwellRegister && target >= 0 && isTarget(target) &&
             inCore(target, x, y) && time - restSince >= DWELL_MS
         ) {
-            registered = target
+            register(target, time)
         }
     }
 
@@ -284,41 +403,157 @@ class StrokeEngine(
         latchedFlick = best
     }
 
+    /** Follows the path as segments and reports corners (design §6.2). */
+    private fun trackCorner(x: Float, y: Float, time: Long) {
+        val noise = NOISE_DP * thresholds.density
+        if (!hasHeading) {
+            val length = hypot(x - segmentX, y - segmentY)
+            if (length >= noise) {
+                pivotX = x
+                pivotY = y
+                headingX = (x - segmentX) / length
+                headingY = (y - segmentY) / length
+                hasHeading = true
+            }
+            return
+        }
+        val wx = x - pivotX
+        val wy = y - pivotY
+        val w = hypot(wx, wy)
+        if (w == 0f) return
+        if ((wx * headingX + wy * headingY) / w > COS_CORNER) {
+            // Still going the segment's way: the pivot advances, the heading follows.
+            pivotX = x
+            pivotY = y
+            val length = hypot(pivotX - segmentX, pivotY - segmentY)
+            if (length >= noise) {
+                headingX = (pivotX - segmentX) / length
+                headingY = (pivotY - segmentY) / length
+            }
+            return
+        }
+        if (w >= thresholds.turn) {
+            val cornerX = pivotX
+            val cornerY = pivotY
+            segmentX = cornerX
+            segmentY = cornerY
+            pivotX = x
+            pivotY = y
+            headingX = wx / w
+            headingY = wy / w
+            corner(cornerX, cornerY, time)
+        }
+    }
+
+    /** A corner at ([px], [py]): registers the vowel (or N) there, or cancels on the key. */
+    private fun corner(px: Float, py: Float, time: Long) {
+        if (!canStroke) return
+        val onKey = inCore(origin, px, py) || (abs(px - downX) < thresholds.flick && abs(py - downY) < thresholds.flick)
+        if (onKey && !originOpen()) {
+            // Turned back on the key: a deliberate return, the elements are dropped.
+            clearElements(time)
+            return
+        }
+        // Y is registered on entry, not by corners.
+        val cell = cells.indices.firstOrNull { cells[it].role != ArteRole.Y && isTarget(it) && inCore(it, px, py) }
+        if (cell != null) register(cell, time)
+    }
+
+    private fun register(index: Int, time: Long) {
+        changes.add(Change(time, target, registered.toList()))
+        val cell = cells[index]
+        // A vowel other than A / U / O after Y: the Y is dropped (K → Y → I = ki).
+        if (cell.role == ArteRole.VOWEL && cell.letter !in Y_VOWELS) registered.removeAll { cells[it].role == ArteRole.Y }
+        registered.add(index)
+        elementsVersion++
+        registrations++
+        if (target >= 0 && target != index && !isTarget(target)) target = -1
+    }
+
+    private fun clearElements(time: Long) {
+        if (registered.isEmpty()) return
+        changes.add(Change(time, target, registered.toList()))
+        registered.clear()
+        elementsVersion++
+        yTracking = false
+    }
+
+    /** Drops a Y the path went straight through, once the finger has left it. */
+    private fun trackY(x: Float, y: Float, time: Long) {
+        if (!yTracking) return
+        val yCell = registered.firstOrNull { cells[it].role == ArteRole.Y }
+        if (yCell == null) {
+            yTracking = false
+            return
+        }
+        if (inHold(yCell, x, y)) {
+            val inset = cells[yCell].area.inset(x, y)
+            if (inset > yDeepInset) {
+                yDeepInset = inset
+                yDeepX = x
+                yDeepY = y
+            }
+            return
+        }
+        yTracking = false
+        val noise = NOISE_DP * thresholds.density
+        if (hypot(yDeepX - ySegmentX, yDeepY - ySegmentY) < noise || hypot(x - yDeepX, y - yDeepY) < noise) return
+        val bend = TurnEngine.angleDiff(
+            TurnEngine.angleOf(yDeepX - ySegmentX, yDeepY - ySegmentY),
+            TurnEngine.angleOf(x - yDeepX, y - yDeepY),
+        )
+        if (bend < Y_PASS_DEG) {
+            changes.add(Change(time, target, registered.toList()))
+            registered.remove(yCell)
+            elementsVersion++
+        }
+    }
+
     private fun updateTarget(time: Long) {
         var next = target
-        if (inTapZone || !canStroke || inCore(origin, x, y)) {
+        if (!canStroke || inCancelZone()) {
             next = -1
-            // Back on the key (or in the tap zone): a registered target is cancelled too.
-            if (inTapZone || inCore(origin, x, y)) registered = -1
         } else {
             val entered = cells.indices.firstOrNull { it != target && isTarget(it) && inCore(it, x, y) }
             if (entered != null) {
                 next = entered
-            } else if (target >= 0 && !inHold(target, x, y)) {
+            } else if (target >= 0 &&
+                (!inHold(target, x, y) || !(isTarget(target) || registered.lastOrNull() == target))
+            ) {
                 next = -1
             }
         }
         if (next != target) {
-            changes.add(Change(time, target))
-            if (next >= 0 && next != registered) registered = -1
+            changes.add(Change(time, target, registered.toList()))
             target = next
             restSince = time
             restX = x
             restY = y
+            if (next >= 0 && cells[next].role == ArteRole.Y && next !in registered) {
+                // Y counts on entry (design §6.2); trackY / romajiOf drop it when it does not lead anywhere.
+                registered.add(next)
+                elementsVersion++
+                yTracking = true
+                yDeepInset = cells[next].area.inset(x, y)
+                yDeepX = x
+                yDeepY = y
+                ySegmentX = segmentX
+                ySegmentY = segmentY
+            }
         }
     }
 
     /**
-     * The target as of [RELEASE_IGNORE_MS] before [releaseTime] when the changes since
+     * The state as of [RELEASE_IGNORE_MS] before [releaseTime] when the changes since
      * then were a slip off a target: the finger had a target then and moved less than
-     * the flick distance since. Otherwise the current target.
+     * the flick distance since. Null otherwise (the current state stands).
      */
-    private fun undoSlip(releaseTime: Long): Int {
+    private fun undoSlip(releaseTime: Long): Change? {
         val limit = releaseTime - RELEASE_IGNORE_MS
-        val first = changes.firstOrNull { it.time > limit } ?: return target
-        if (first.previous < 0) return target
+        val first = changes.firstOrNull { it.time > limit } ?: return null
+        if (first.previous < 0) return null
         val then = recent.lastOrNull { it.time <= limit } ?: recent.first()
-        return if (hypot(x - then.x, y - then.y) < thresholds.flick) first.previous else target
+        return if (hypot(x - then.x, y - then.y) < thresholds.flick) first else null
     }
 
     private fun enterInset(c: Cell): Float =
@@ -344,6 +579,9 @@ class StrokeEngine(
     companion object {
         private val NO_FLICKS: List<Char?> = listOf(null, null, null, null)
 
+        /** The vowels a Y goes on to (や ゆ よ); before others it is dropped (design §6.1). */
+        private const val Y_VOWELS = "auo"
+
         /** Core = the cell shrunk by clamp(this × min(width, height), 6 dp, 14 dp). */
         const val ENTER_INSET_FACTOR = 0.18f
         const val MIN_ENTER_INSET_DP = 6f
@@ -363,14 +601,31 @@ class StrokeEngine(
          */
         const val UNLATCH_DWELL_MS = 120L
 
+        /** Resting this long back on the key drops the registered elements (Phase 2). */
+        const val CANCEL_DWELL_MS = 120L
+
         /** Target changes this shortly before the finger lifts may be a slip (same as TurnEngine). */
         const val RELEASE_IGNORE_MS = TurnEngine.RELEASE_IGNORE_MS
 
         /** Dwell registration: resting this long in a target's core (only with dwellRegister). */
         const val DWELL_MS = 150L
 
-        /** Resting = staying within this distance in dp, about a finger's tremor (for both timeouts). */
+        /** Resting = staying within this distance in dp, about a finger's tremor (for the timeouts). */
         const val REST_RADIUS_DP = 4f
+
+        /** A corner bends at least this much off the segment's heading (design §6.2 CORNER_DEG). */
+        const val CORNER_DEG = 45f
+        private val COS_CORNER = cos(Math.toRadians(CORNER_DEG.toDouble())).toFloat()
+
+        /** Movements shorter than this (dp) do not set a segment's heading (TurnEngine's noise). */
+        const val NOISE_DP = TurnEngine.NOISE_DP
+
+        /**
+         * A Y the path bends less than this at is a straight pass and dropped. Real
+         * strokes through Y bend 38° or more on the full-width and docked keys; straight
+         * ones about 0°.
+         */
+        const val Y_PASS_DEG = 15f
 
         /** How long positions are kept for the release-time undo. */
         private const val HISTORY_MS = 200L

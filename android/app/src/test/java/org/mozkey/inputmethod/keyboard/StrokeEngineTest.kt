@@ -370,7 +370,9 @@ class StrokeEngineTest {
                 .rest(200).to(i.centerX, u.area.top + 12f, dt = 4).up(after)
             assertEquals("$g", "ki", slipToU(5))
             assertEquals("$g", "ku", slipToU(60))
-            fun slipOff(after: Long) = stroke(g, "K").toCell("I").to(i.area.left + 3f, i.centerY)
+            // Straight from K into the left part of I: going to I's middle first and then
+            // left would be a corner in I, which registers I in Phase 2 (design §6.2).
+            fun slipOff(after: Long) = stroke(g, "K").to(i.area.left + 3f, i.centerY)
                 .rest(200).to(i.area.left - 8f, i.centerY, dt = 4).up(after)
             assertEquals("$g", "ki", slipOff(5))
             assertEquals("$g", "k", slipOff(60))
@@ -433,7 +435,9 @@ class StrokeEngineTest {
     @Test
     fun dwellRegistrationIsOffByDefault() {
         for (g in both) {
-            assertEquals("$g", "k", stroke(g, "K").toCell("I").rest(160).by(-200f, 0f).up())
+            // Off I straight on downward (through U and off the keyboard): turning left in I
+            // would be a corner, which registers I in Phase 2 without any dwelling.
+            assertEquals("$g", "k", stroke(g, "K").toCell("I").rest(160).by(0f, 200f).up())
         }
     }
 
@@ -441,10 +445,13 @@ class StrokeEngineTest {
     fun dwellRegistration() {
         for (g in both) {
             assertEquals("$g", "ki", stroke(g, "K", dwell = true).toCell("I").rest(160).by(-200f, 0f).up())
-            assertEquals("$g", "k", stroke(g, "K", dwell = true).toCell("I").rest(100).by(-200f, 0f).up())
-            // Back on the key cancels it; another target replaces it.
+            assertEquals("$g", "ki", stroke(g, "K", dwell = true).toCell("I").rest(160).by(0f, 200f).up())
+            // Without a corner (straight on downward), a short rest registers nothing.
+            assertEquals("$g", "k", stroke(g, "K", dwell = true).toCell("I").rest(100).by(0f, 200f).up())
+            // A release back on the key cancels it.
             assertEquals("$g", "k", stroke(g, "K", dwell = true).toCell("I").rest(160).toCell("K").up())
-            assertEquals("$g", "ku", stroke(g, "K", dwell = true).toCell("I").rest(160).toCell("U").up())
+            // Phase 2: a registered vowel is vowel 1 of a swipe, so U is added (き + う).
+            assertEquals("$g", "kiu", stroke(g, "K", dwell = true).toCell("I").rest(160).toCell("U").up())
         }
     }
 

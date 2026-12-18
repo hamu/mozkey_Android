@@ -44,7 +44,7 @@ object ArteLayout {
      * vowel key (a plain flick, which is all Phase 1 has). After a consonant the same
      * moves are ordinary vowel pairs (くえ・けう・けお・こえ) unless
      * [PUNCTUATION_PAIRS_AFTER_CONSONANT] is switched, so the rule is data, not code
-     * (the Phase 2 swipe reads it).
+     * (the Phase 2 swipe reads it through [isVowelPairAfterConsonant]).
      */
     val VOWEL_PAIR_PUNCTUATION: Map<Pair<Char, Char>, Flick> = mapOf(
         ('u' to 'e') to letter("。", '.'),
@@ -55,6 +55,17 @@ object ArteLayout {
 
     /** See [VOWEL_PAIR_PUNCTUATION]. False = after a consonant they are vowel pairs (decision 3). */
     const val PUNCTUATION_PAIRS_AFTER_CONSONANT = false
+
+    /**
+     * Whether the swipe may go on from vowel [from] to vowel [to] after a consonant
+     * (K → E → O = けお). True for every pair while [PUNCTUATION_PAIRS_AFTER_CONSONANT]
+     * is false (decision 3). Switched on, the pairs of [VOWEL_PAIR_PUNCTUATION] end the
+     * swipe at [from] instead (sending the punctuation within the same stroke would
+     * need an action of several kinds, e.g. "ke" + MozcAsIs("！"); not done while the
+     * flag is off).
+     */
+    fun isVowelPairAfterConsonant(from: Char, to: Char): Boolean =
+        !(PUNCTUATION_PAIRS_AFTER_CONSONANT && (from to to) in VOWEL_PAIR_PUNCTUATION)
 
     private fun pair(from: Char, to: Char): Flick = VOWEL_PAIR_PUNCTUATION.getValue(from to to)
 
