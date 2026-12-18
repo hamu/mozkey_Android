@@ -27,8 +27,8 @@ import kotlin.math.sign
  * character key area types "っ".
  *
  * On the アルテ layout, a touch that starts on a consonant key or Y is recognized by
- * [StrokeEngine] (design arte-romaji §3): tap, flick consonant, or a stroke to a vowel
- * cell, sent once on release.
+ * [StrokeEngine] (design arte-romaji §3, §6): tap, flick consonant, a stroke to a vowel
+ * cell, or a swipe through several cells (きょう, てん), sent once on release.
  */
 class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarget {
 
@@ -79,8 +79,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     var turnNumbersEnabled = true
 
     /**
-     * アルテ: resting in a vowel cell registers it (owner's decision 10). Implemented but
-     * off; no setting yet.
+     * アルテ: resting in a vowel cell registers it (owner's decision 10), as a corner
+     * would in a swipe. Implemented but off; no setting yet.
      */
     var strokeDwellRegister = false
 
@@ -170,12 +170,13 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         }
     }
 
-    /** Applies the stroke timeouts (unlatch by resting, dwell) while the finger is still. */
+    /** Applies the stroke timeouts (unlatch / cancel by resting, dwell) while the finger is still. */
     private val strokeTick = Runnable {
         val touch = active ?: return@Runnable
         val stroke = touch.stroke ?: return@Runnable
         val previousTarget = stroke.target
-        if (stroke.tick(SystemClock.uptimeMillis())) strokeChanged(touch, stroke, previousTarget)
+        val previousRegistrations = stroke.registrations
+        if (stroke.tick(SystemClock.uptimeMillis())) strokeChanged(touch, stroke, previousTarget, previousRegistrations)
         scheduleStrokeTick(stroke)
     }
 
@@ -456,6 +457,12 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      * target cell shows what a release there would enter (か き く け こ / ky), the
      * current target is filled with the accent color, and a bubble one key above the
      * finger shows the result ("き"), since the finger hides the cell under it.
+     *
+     * Swipe (Phase 2): the cells registered so far (Y, vowel 1, N …) get an accent
+     * ring, the map shows what each next cell would make of the whole swipe
+     * (after K → O: こあ こい こう こえ こん), the target stays highlighted while it is
+     * the element just registered (the finger still on Y or on vowel 1), and the result
+     * bubble widens for several kana ("きょう").
      */
     private fun drawStrokeGuide(canvas: Canvas, touch: ActiveTouch, stroke: StrokeEngine) {
         if (!stroke.leftOrigin) {
@@ -464,19 +471,34 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         }
         val keyRect = touch.placed.rect
         val keyHeight = keyRect.height()
-        for (i in stroke.targets()) {
+        val result = ArteKana.preview(stroke.romaji())
+        for (i in stroke.elements) {
+            val rect = arteKeys.getOrNull(i)?.rect ?: continue
+            markOutlinePaint.color = theme.accent
+            markOutlinePaint.strokeWidth = dp(2f)
+            previewRect.set(rect)
+            previewRect.inset(dp(1f), dp(1f))
+            canvas.drawRoundRect(previewRect, corner, corner, markOutlinePaint)
+        }
+        val targets = stroke.targets()
+        for (i in targets) {
             val rect = arteKeys.getOrNull(i)?.rect ?: continue
             val kana = ArteKana.preview(stroke.romajiAt(i))
             if (i == stroke.target) drawTurnBubble(canvas, rect, kana, true, keyHeight)
             else drawCenterMark(canvas, rect, kana, keyHeight)
         }
-        // Result bubble: key-sized, its center one key height above the finger, kept
-        // inside the keyboard sideways and below the top of the candidate bar.
-        val w = keyRect.width()
+        if (stroke.target >= 0 && stroke.target !in targets) {
+            arteKeys.getOrNull(stroke.target)?.rect?.let { drawTurnBubble(canvas, it, result, true, keyHeight) }
+        }
+        // Result bubble: at least key-sized (wider for several kana), its center one key
+        // height above the finger, kept inside the keyboard sideways and below the top
+        // of the candidate bar.
+        labelPaint.textSize = keyHeight * 0.42f
+        val w = maxOf(keyRect.width(), labelPaint.measureText(result) + dp(12f)).coerceAtMost(width.toFloat())
         val left = (stroke.x - w / 2f).coerceIn(0f, (width - w).coerceAtLeast(0f))
         val top = (stroke.y - keyHeight * 1.5f).coerceAtLeast(-overflowTop)
         guideCell.set(left, top, left + w, top + keyHeight)
-        drawTurnBubble(canvas, guideCell, ArteKana.preview(stroke.romaji()), true, keyHeight)
+        drawTurnBubble(canvas, guideCell, result, true, keyHeight)
     }
 
     /** A small round mark with [mark] in the middle of [r] (the アルテ target map). */
@@ -944,6 +966,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     /** Feeds the batched (historical) points first, like [moveTurn]. */
     private fun moveStroke(event: MotionEvent, index: Int, touch: ActiveTouch, stroke: StrokeEngine) {
         val previousTarget = stroke.target
+        val previousRegistrations = stroke.registrations
         var changed = false
         for (h in 0 until event.historySize) {
             changed = stroke.move(
@@ -952,7 +975,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         }
         changed = stroke.move(event.getX(index), event.getY(index), event.eventTime) || changed
         if (changed) {
-            strokeChanged(touch, stroke, previousTarget)
+            strokeChanged(touch, stroke, previousTarget, previousRegistrations)
         } else if (stroke.leftOrigin && flickPreviewEnabled) {
             // The result bubble follows the finger.
             invalidate()
@@ -960,7 +983,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         scheduleStrokeTick(stroke)
     }
 
-    private fun strokeChanged(touch: ActiveTouch, stroke: StrokeEngine, previousTarget: Int) {
+    private fun strokeChanged(touch: ActiveTouch, stroke: StrokeEngine, previousTarget: Int, previousRegistrations: Int) {
         touch.direction = when {
             stroke.leftOrigin -> TURN_OFF_CENTER
             stroke.latchedFlick >= 0 -> stroke.latchedFlick
@@ -968,8 +991,10 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             else -> TURN_OFF_CENTER
         }
         if (touch.direction != -1) timer.removeCallbacks(longPressRunnable)
-        // One tap of feedback each time a target is selected.
-        if (stroke.target >= 0 && stroke.target != previousTarget && hapticEnabled) {
+        // One tap of feedback each time a target is selected or an element is registered
+        // by a corner (design §1.4); the Y registered on entry comes with its target.
+        val selected = stroke.target >= 0 && stroke.target != previousTarget
+        if ((selected || stroke.registrations != previousRegistrations) && hapticEnabled) {
             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
         invalidate()
