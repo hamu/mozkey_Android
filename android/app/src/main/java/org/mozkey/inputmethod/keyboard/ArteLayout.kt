@@ -69,6 +69,13 @@ object ArteLayout {
 
     private fun pair(from: Char, to: Char): Flick = VOWEL_PAIR_PUNCTUATION.getValue(from to to)
 
+    /**
+     * The trim flick's "っ" on アルテ (design §6.4, Phase 3): the QWERTY mobile table has
+     * "xtu" → っ. [TurnTables.TRIM_ACTION] is in the flick table's key codes and would
+     * not make "っ" in this table.
+     */
+    val TRIM_ACTION: KeyAction = StrokeEngine.actionFor("xtu")
+
     /** The 12 keys by row (4 rows × 3), left to right. */
     val KEYS: List<List<Key>> = listOf(
         listOf(

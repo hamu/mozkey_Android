@@ -18,11 +18,15 @@ enum class KanaLayout(val stored: String, val mode: KeyboardMode) {
     val turnSettingsApply: Boolean get() = this == FLICK
 
     /**
-     * The trim flick setting row is active. Phase 1: only with the flick layout and the
-     * turn flick on, as before. The trim flick on アルテ (also with the turn flick off,
-     * owner's decision 8) comes with its implementation in Phase 3, which adds ARTE here.
+     * The trim flick setting row is active: with the flick layout while the turn flick
+     * is on (as before), and with アルテ whatever the turn flick setting (owner's
+     * decision 8, Phase 3). The same rule as [org.mozkey.inputmethod.keyboard.KeyboardLayout.trimActive].
      */
-    fun trimSettingApplies(turnFlick: Boolean): Boolean = turnSettingsApply && turnFlick
+    fun trimSettingApplies(turnFlick: Boolean): Boolean = when (this) {
+        FLICK -> turnFlick
+        QWERTY -> false
+        ARTE -> true
+    }
 
     companion object {
         /**

@@ -61,7 +61,7 @@ class SettingsActivity : Activity() {
 
         // ---- 入力
         content.addView(ui.sectionTitle(getString(R.string.settings_input)))
-        // Only meaningful with the turn flick style, so it follows that switch.
+        // Meaningful with the turn flick style or アルテ (KanaLayout.trimSettingApplies).
         val trimFlickRow = ui.toggleRow(
             getString(R.string.settings_trim_flick), getString(R.string.settings_trim_flick_note),
             prefs.trimFlick,
@@ -74,7 +74,8 @@ class SettingsActivity : Activity() {
         lateinit var turnFlickRow: View
         // The turn flick rows act on the 12-key kana flick keys only: greyed out with
         // the other kana layouts (owner's decision 12), and the trim / digit rows also
-        // while the turn flick is off.
+        // while the turn flick is off. The trim row is active on アルテ as well, with the
+        // turn flick on or off (decision 8).
         fun refreshTurnRows() {
             val layout = prefs.kanaLayout
             ui.setRowEnabled(turnFlickRow, layout.turnSettingsApply)

@@ -164,7 +164,35 @@ class Key(
     }
 }
 
-class KeyboardLayout(val rows: List<List<Key>>, val rowHeightDp: Float)
+/**
+ * The trim flick of a layout (design notes §12; アルテ design §6.4): [action] is what
+ * an armed trim flick sends for "っ", in the encoding of the romaji table the layout
+ * runs with. The flick table needs the 12-key codes ([TurnTables.TRIM_ACTION]); the
+ * QWERTY mobile table of アルテ needs "xtu". [needsTurnFlick]: only while the turn flick
+ * style is on (the 12-key kana flick keyboard); アルテ has it whatever that setting
+ * says (owner's decision 8).
+ */
+class TrimSpec(val action: KeyAction, val needsTurnFlick: Boolean)
+
+class KeyboardLayout(
+    val rows: List<List<Key>>,
+    val rowHeightDp: Float,
+    /** The trim flick of this layout; null = none. */
+    val trim: TrimSpec? = null,
+) {
+    /** True when the layout has turn flick keys (the 12-key kana layout). */
+    val hasTurnKeys: Boolean = rows.any { row -> row.any { it.turnRoot != null } }
+
+    /**
+     * Whether the trim flick applies to this layout (the trim flick setting itself is
+     * checked by the view). A layout that needs the turn flick also needs turn keys,
+     * exactly as before アルテ.
+     */
+    fun trimActive(turnFlickEnabled: Boolean): Boolean {
+        val spec = trim ?: return false
+        return !spec.needsTurnFlick || (turnFlickEnabled && hasTurnKeys)
+    }
+}
 
 enum class KeyboardMode {
     KANA_FLICK, KANA_QWERTY, KANA_ARTE, ALPHABET, ALPHABET_FLICK, SYMBOL_1, SYMBOL_2;
@@ -259,6 +287,7 @@ object KeyboardLayouts {
     // ---- かな (12 キー・フリック) ---------------------------------------------
     private fun kanaFlick(showSwitchKey: Boolean) = KeyboardLayout(
         rowHeightDp = 54f,
+        trim = TrimSpec(TurnTables.TRIM_ACTION, needsTurnFlick = true),
         rows = listOf(
             listOf(
                 switchKeySlot(showSwitchKey),
@@ -299,6 +328,7 @@ object KeyboardLayouts {
         val k = ArteLayout.KEYS
         return KeyboardLayout(
             rowHeightDp = 54f,
+            trim = TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false),
             rows = listOf(
                 listOf(switchKeySlot(showSwitchKey)) + k[0] +
                     fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, repeatable = true),

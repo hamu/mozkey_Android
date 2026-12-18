@@ -21,10 +21,11 @@ import kotlin.math.sign
  * landing while the first is still down commits the first key, so fast two-thumb
  * typing on the QWERTY layouts does not drop characters.
  *
- * In the turn flick style it also recognizes the trim flick (design notes §12):
- * a touch that starts on a release-fired function key, or on the candidate bar
- * (handed over through [CandidateBarView.TrimTarget]), and is released inside the
- * character key area types "っ".
+ * In the turn flick style, and always on アルテ, it also recognizes the trim flick
+ * (design notes §12, アルテ design §6.4): a touch that starts on a release-fired
+ * function key, or on the candidate bar (handed over through
+ * [CandidateBarView.TrimTarget]), and is released inside the character key area
+ * types "っ" (sent in the encoding of the layout's table, [KeyboardLayout.trim]).
  *
  * On the アルテ layout, a touch that starts on a consonant key or Y is recognized by
  * [StrokeEngine] (design arte-romaji §3, §6): tap, flick consonant, a stroke to a vowel
@@ -66,8 +67,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         }
 
     /**
-     * Trim flick (design notes §12): only used together with [turnFlickEnabled] and
-     * on layouts with turn flick keys. Off = everything behaves as before.
+     * Trim flick (design notes §12): on the 12-key kana flick keyboard only together
+     * with [turnFlickEnabled]; on アルテ also without it (decision 8). See
+     * [KeyboardLayout.trimActive]. Off = everything behaves as before.
      */
     var trimFlickEnabled = true
 
@@ -129,9 +131,6 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
     /** Bounding box of the character (non-function) keys: where a trim flick lands. */
     private var charArea = TrimTracker.Area(0f, 0f, 0f, 0f)
-
-    /** True when the current layout has turn flick keys (the 12-key kana layout). */
-    private var layoutHasTurnKeys = false
 
     /** The アルテ keys of the current layout and their [StrokeEngine] cells (same order). */
     private var arteKeys: List<PlacedKey> = emptyList()
@@ -259,7 +258,6 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
     private fun placeKeys(viewWidth: Int) {
         placed.clear()
-        layoutHasTurnKeys = keyboardLayout.rows.any { row -> row.any { it.turnRoot != null } }
         charArea = TrimTracker.Area(0f, 0f, 0f, 0f)
         arteKeys = emptyList()
         arteCells = emptyList()
@@ -783,9 +781,17 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
     // ---------------------------------------------------------------- trim flick
 
-    /** Trim flicks are recognized (design notes §12.2.1). */
+    /**
+     * Trim flicks are recognized (design notes §12.2.1): on the 12-key kana flick
+     * keyboard with the turn flick style, and on アルテ whatever the turn flick setting
+     * (アルテ design §6.4, decision 8). See [KeyboardLayout.trimActive].
+     */
     override val trimAvailable: Boolean
-        get() = trimFlickEnabled && turnFlickEnabled && layoutHasTurnKeys && !charArea.isEmpty
+        get() = trimFlickEnabled && keyboardLayout.trimActive(turnFlickEnabled) && !charArea.isEmpty
+
+    /** What an armed trim flick sends: "っ" in the encoding of the current layout's table. */
+    private val trimAction: KeyAction
+        get() = keyboardLayout.trim?.action ?: TurnTables.TRIM_ACTION
 
     private fun newTrimTracker(downX: Float, downY: Float) = TrimTracker(
         charArea,
@@ -844,7 +850,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     private fun finishExternalTrim(fire: Boolean) {
         val trim = externalTrim ?: return
         externalTrim = null
-        if (fire && trim.tracker.armed) fire(TurnTables.TRIM_ACTION)
+        if (fire && trim.tracker.armed) fire(trimAction)
         invalidate()
     }
 
@@ -1021,7 +1027,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             val stroke = touch.stroke
             if (touch.trim?.armed == true) {
                 // Released in the character area: "っ" instead of the function key.
-                fire(TurnTables.TRIM_ACTION)
+                fire(trimAction)
             } else if (stroke != null) {
                 fire(stroke.release(releaseTime).action)
             } else if (turn != null) {

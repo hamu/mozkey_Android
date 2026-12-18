@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mozkey.inputmethod.keyboard.KeyboardLayouts
 import org.mozkey.inputmethod.keyboard.KeyboardMode
 
 class KanaLayoutTest {
@@ -43,7 +44,23 @@ class KanaLayoutTest {
         assertTrue(KanaLayout.FLICK.trimSettingApplies(turnFlick = true))
         assertFalse(KanaLayout.FLICK.trimSettingApplies(turnFlick = false))
         assertFalse(KanaLayout.QWERTY.trimSettingApplies(turnFlick = true))
-        // Phase 1: the trim flick is not implemented on アルテ yet (Phase 3, decision 8).
-        assertFalse(KanaLayout.ARTE.trimSettingApplies(turnFlick = true))
+        assertFalse(KanaLayout.QWERTY.trimSettingApplies(turnFlick = false))
+        // Phase 3: アルテ has the trim flick with the turn flick on or off (decision 8).
+        assertTrue(KanaLayout.ARTE.trimSettingApplies(turnFlick = true))
+        assertTrue(KanaLayout.ARTE.trimSettingApplies(turnFlick = false))
+    }
+
+    /** The setting row is active exactly where the keyboard recognizes the trim flick. */
+    @Test
+    fun trimRowFollowsTheKeyboard() {
+        for (layout in KanaLayout.entries) {
+            for (turnFlick in listOf(false, true)) {
+                assertEquals(
+                    "$layout turn=$turnFlick",
+                    KeyboardLayouts.forMode(layout.mode).trimActive(turnFlick),
+                    layout.trimSettingApplies(turnFlick),
+                )
+            }
+        }
     }
 }
