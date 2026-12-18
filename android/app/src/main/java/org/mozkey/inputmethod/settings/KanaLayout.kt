@@ -17,6 +17,9 @@ enum class KanaLayout(val stored: String, val mode: KeyboardMode) {
      */
     val turnSettingsApply: Boolean get() = this == FLICK
 
+    /** The アルテ stroke setting (syllable / word, design §17) acts on アルテ only; greyed out otherwise. */
+    val arteSettingsApply: Boolean get() = this == ARTE
+
     /**
      * The trim flick setting row is active: with the flick layout while the turn flick
      * is on (as before), and with アルテ whatever the turn flick setting (owner's

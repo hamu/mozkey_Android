@@ -21,6 +21,14 @@ class Prefs(context: Context) {
         set(value) = raw.edit().putString(KEY_KANA_LAYOUT, value.stored).apply()
 
     /**
+     * アルテ strokes: the syllable swipe (default) or a whole word in one stroke
+     * (design §17). Stored as "syllable" / "word"; anything else reads as syllable.
+     */
+    var arteStrokeMode: ArteStrokeMode
+        get() = ArteStrokeMode.fromStored(runCatching { raw.getString(KEY_ARTE_STROKE_MODE, null) }.getOrNull())
+        set(value) = raw.edit().putString(KEY_ARTE_STROKE_MODE, value.stored).apply()
+
+    /**
      * The alphabet keyboard, QWERTY or 12-key flick. Stored as "qwerty" / "flick";
      * anything else (or a value of another type) reads as QWERTY.
      */
@@ -199,6 +207,7 @@ class Prefs(context: Context) {
     companion object {
         private const val FILE = "mozkey"
         const val KEY_KANA_LAYOUT = "kana_layout"
+        const val KEY_ARTE_STROKE_MODE = "arte_stroke_mode"
         const val KEY_ALPHABET_LAYOUT = "alphabet_layout"
         const val KEY_LATIN_VARIANTS = "latin_variants"
         const val KEY_LIVE_CONVERSION = "live_conversion"

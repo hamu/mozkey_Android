@@ -22,6 +22,10 @@
     <string name="settings_kana_layout_flick">フリック</string>
     <string name="settings_kana_layout_qwerty">QWERTY</string>
     <string name="settings_kana_layout_arte">アルテ</string>
+    <string name="settings_arte_stroke">アルテのなぞり入力</string>
+    <string name="settings_arte_stroke_note">音節: 1 回のなぞりで 1 音節（K→Y→O→U で「きょう」）。単語: 単語をまるごと一筆書き（K→Y→O→U→T→O で「きょうと」）。曲がった所のキーが入り、まっすぐ通過したキーは入りません。キーの上で止まると、止まっている間その文字が増えます（約 0.25 秒ごと。きゅう・がっこう・ん＋母音や、直線上のキーを入れるとき）。途中の濁音などはいったん離して次のなぞりで。12 キーの外まで指を出して離すと、そのなぞりは取り消されます。かな配列がアルテのときのみ有効です。</string>
+    <string name="settings_arte_stroke_syllable">音節</string>
+    <string name="settings_arte_stroke_word">単語</string>
     <string name="settings_alphabet_flick">英字を 12 キー(フリック)で入力</string>
     <string name="settings_alphabet_flick_note">オフのときは QWERTY です。URL・メール・パスワード欄でもこの設定に従います</string>
     <string name="settings_latin_variants">英字入力で大文字・全角の候補を出す</string>

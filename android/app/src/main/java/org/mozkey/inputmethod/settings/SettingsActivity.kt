@@ -72,6 +72,14 @@ class SettingsActivity : Activity() {
         ) { prefs.turnNumbers = it }
         var turnFlickOn = prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN
         lateinit var turnFlickRow: View
+        // アルテ strokes: syllable (default) or a whole word (design §17); アルテ only.
+        val arteStrokeModes = listOf(ArteStrokeMode.SYLLABLE, ArteStrokeMode.WORD)
+        val arteStrokeRow = ui.choiceRow(
+            getString(R.string.settings_arte_stroke),
+            getString(R.string.settings_arte_stroke_note),
+            listOf(getString(R.string.settings_arte_stroke_syllable), getString(R.string.settings_arte_stroke_word)),
+            arteStrokeModes.indexOf(prefs.arteStrokeMode),
+        ) { index -> prefs.arteStrokeMode = arteStrokeModes[index] }
         // The turn flick rows act on the 12-key kana flick keys only: greyed out with
         // the other kana layouts (owner's decision 12), and the trim / digit rows also
         // while the turn flick is off. The trim row is active on アルテ as well, with the
@@ -81,6 +89,7 @@ class SettingsActivity : Activity() {
             ui.setRowEnabled(turnFlickRow, layout.turnSettingsApply)
             ui.setRowEnabled(trimFlickRow, layout.trimSettingApplies(turnFlickOn))
             ui.setRowEnabled(turnNumbersRow, layout.turnSettingsApply && turnFlickOn)
+            ui.setRowEnabled(arteStrokeRow, layout.arteSettingsApply)
         }
         turnFlickRow = ui.toggleRow(
             getString(R.string.settings_turn_flick), getString(R.string.settings_turn_flick_note),
@@ -108,6 +117,7 @@ class SettingsActivity : Activity() {
         content.addView(
             ui.card(
                 kanaLayoutRow,
+                arteStrokeRow,
                 ui.toggleRow(
                     getString(R.string.settings_alphabet_flick), getString(R.string.settings_alphabet_flick_note),
                     prefs.alphabetLayout == AlphabetLayout.FLICK,
