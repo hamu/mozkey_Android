@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -24,6 +25,10 @@ import kotlin.math.sign
  * a touch that starts on a release-fired function key, or on the candidate bar
  * (handed over through [CandidateBarView.TrimTarget]), and is released inside the
  * character key area types "っ".
+ *
+ * On the アルテ layout, a touch that starts on a consonant key or Y is recognized by
+ * [StrokeEngine] (design arte-romaji §3): tap, flick consonant, or a stroke to a vowel
+ * cell, sent once on release.
  */
 class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarget {
 
@@ -72,6 +77,12 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      * used together with [turnFlickEnabled]; a touch in progress keeps its tree.
      */
     var turnNumbersEnabled = true
+
+    /**
+     * アルテ: resting in a vowel cell registers it (owner's decision 10). Implemented but
+     * off; no setting yet.
+     */
+    var strokeDwellRegister = false
 
     /** Space above / below this view that the flick guide may draw into, in pixels. */
     var overflowTop = 0f
@@ -122,6 +133,10 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     /** True when the current layout has turn flick keys (the 12-key kana layout). */
     private var layoutHasTurnKeys = false
 
+    /** The アルテ keys of the current layout and their [StrokeEngine] cells (same order). */
+    private var arteKeys: List<PlacedKey> = emptyList()
+    private var arteCells: List<StrokeEngine.Cell> = emptyList()
+
     /** A trim flick that started on the candidate bar ([startExternalTrim]). */
     private class ExternalTrim(val pointerId: Int, val offsetX: Float, val offsetY: Float, val tracker: TrimTracker)
 
@@ -141,6 +156,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
         /** Set when this touch started on a key that can begin a trim flick. */
         var trim: TrimTracker? = null
+
+        /** Set when this touch started on an アルテ consonant key or Y. */
+        var stroke: StrokeEngine? = null
     }
 
     private val repeatRunnable = object : Runnable {
@@ -150,6 +168,15 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             fire(touch.placed.key.action)
             timer.postDelayed(this, REPEAT_INTERVAL_MS)
         }
+    }
+
+    /** Applies the stroke timeouts (unlatch by resting, dwell) while the finger is still. */
+    private val strokeTick = Runnable {
+        val touch = active ?: return@Runnable
+        val stroke = touch.stroke ?: return@Runnable
+        val previousTarget = stroke.target
+        if (stroke.tick(SystemClock.uptimeMillis())) strokeChanged(touch, stroke, previousTarget)
+        scheduleStrokeTick(stroke)
     }
 
     private val longPressRunnable = Runnable {
@@ -233,6 +260,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         placed.clear()
         layoutHasTurnKeys = keyboardLayout.rows.any { row -> row.any { it.turnRoot != null } }
         charArea = TrimTracker.Area(0f, 0f, 0f, 0f)
+        arteKeys = emptyList()
+        arteCells = emptyList()
         if (viewWidth <= 0) return
         val rowHeight = rowHeightPx()
         val available = viewWidth - padding * 2
@@ -263,6 +292,12 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 chars.maxOf { it.rect.right }, chars.maxOf { it.rect.bottom },
             )
         }
+        val arte = placed.mapNotNull { item ->
+            val r = item.rect
+            ArteLayout.cell(item.key, TrimTracker.Area(r.left, r.top, r.right, r.bottom))?.let { item to it }
+        }
+        arteKeys = arte.map { it.first }
+        arteCells = arte.map { it.second }
     }
 
     private fun displayLabel(key: Key): String {
@@ -316,7 +351,16 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
             var label = displayLabel(key)
             val turn = if (pressed) touch.turn else null
-            if (turn != null) {
+            val stroke = if (pressed) touch.stroke else null
+            if (stroke != null) {
+                if (!guide) {
+                    // Without the guide the key shows what a release would enter ("ぎ", "ky").
+                    if (!stroke.atRest) label = ArteKana.preview(stroke.romaji())
+                } else if (stroke.leftOrigin && stroke.latchedFlick >= 0) {
+                    // The flick bubbles are gone: the key shows the latched consonant ("G").
+                    key.flicks.getOrNull(stroke.latchedFlick)?.let { label = it.label }
+                }
+            } else if (turn != null) {
                 // Without the guide the key shows what a release would enter ("ぎ").
                 if (!guide && !turn.atRoot) label = turn.node.label
             } else if (pressed && !guide && touch.direction >= 0) {
@@ -338,7 +382,12 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         }
         if (flickPreviewEnabled && touch != null && touch.placed.key.hasFlicks) {
             val turn = touch.turn
-            if (turn != null) drawTurnGuide(canvas, touch, turn) else drawFlickPreview(canvas, touch)
+            val stroke = touch.stroke
+            when {
+                stroke != null -> drawStrokeGuide(canvas, touch, stroke)
+                turn != null -> drawTurnGuide(canvas, touch, turn)
+                else -> drawFlickPreview(canvas, touch)
+            }
         }
         // Trim flick guide: a "っ" bubble over the character key under the finger.
         if (guide && trimKey != null) {
@@ -399,6 +448,52 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             val baseline = previewRect.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
             canvas.drawText(flickLabel(flick), previewRect.centerX(), baseline, labelPaint)
         }
+    }
+
+    /**
+     * アルテ stroke guide (design arte-romaji §5). While the finger is on its key, the
+     * plain flick bubbles (the latched one highlighted). Once it has left the key: every
+     * target cell shows what a release there would enter (か き く け こ / ky), the
+     * current target is filled with the accent color, and a bubble one key above the
+     * finger shows the result ("き"), since the finger hides the cell under it.
+     */
+    private fun drawStrokeGuide(canvas: Canvas, touch: ActiveTouch, stroke: StrokeEngine) {
+        if (!stroke.leftOrigin) {
+            drawFlickPreview(canvas, touch)
+            return
+        }
+        val keyRect = touch.placed.rect
+        val keyHeight = keyRect.height()
+        for (i in stroke.targets()) {
+            val rect = arteKeys.getOrNull(i)?.rect ?: continue
+            val kana = ArteKana.preview(stroke.romajiAt(i))
+            if (i == stroke.target) drawTurnBubble(canvas, rect, kana, true, keyHeight)
+            else drawCenterMark(canvas, rect, kana, keyHeight)
+        }
+        // Result bubble: key-sized, its center one key height above the finger, kept
+        // inside the keyboard sideways and below the top of the candidate bar.
+        val w = keyRect.width()
+        val left = (stroke.x - w / 2f).coerceIn(0f, (width - w).coerceAtLeast(0f))
+        val top = (stroke.y - keyHeight * 1.5f).coerceAtLeast(-overflowTop)
+        guideCell.set(left, top, left + w, top + keyHeight)
+        drawTurnBubble(canvas, guideCell, ArteKana.preview(stroke.romaji()), true, keyHeight)
+    }
+
+    /** A small round mark with [mark] in the middle of [r] (the アルテ target map). */
+    private fun drawCenterMark(canvas: Canvas, r: RectF, mark: String, keyHeight: Float) {
+        val radius = minOf(keyHeight * 0.26f, r.width() * 0.4f)
+        keyPaint.color = theme.key
+        canvas.drawCircle(r.centerX(), r.centerY(), radius, keyPaint)
+        markOutlinePaint.color = theme.hintText
+        markOutlinePaint.strokeWidth = dp(1f)
+        canvas.drawCircle(r.centerX(), r.centerY(), radius, markOutlinePaint)
+        labelPaint.color = theme.text
+        labelPaint.textSize = radius * 1.1f
+        val maxWidth = radius * 1.7f
+        val measured = labelPaint.measureText(mark)
+        if (measured > maxWidth) labelPaint.textSize *= maxWidth / measured
+        val baseline = r.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
+        canvas.drawText(mark, r.centerX(), baseline, labelPaint)
     }
 
     /**
@@ -747,6 +842,17 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                         it.down(touch.downX, touch.downY, event.eventTime)
                     }
                 }
+                val arteIndex = if (item.key.arte == ArteRole.CONSONANT || item.key.arte == ArteRole.Y) {
+                    arteKeys.indexOf(item)
+                } else {
+                    -1
+                }
+                if (arteIndex >= 0) {
+                    val thresholds = StrokeEngine.Thresholds(flickThreshold, dp(1f), strokeDwellRegister)
+                    touch.stroke = StrokeEngine(arteCells, arteIndex, thresholds).also {
+                        it.down(touch.downX, touch.downY, event.eventTime)
+                    }
+                }
                 // Release-fired function keys can begin a trim flick; the repeat keys
                 // (⌫ ← →) fire on touch-down and are left exactly as they are.
                 if (trimAvailable && item.key.functional && !item.key.repeatable) {
@@ -774,6 +880,12 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                         if (trim.armed) timer.removeCallbacks(longPressRunnable)
                         invalidate()
                     }
+                    return true
+                }
+                // Before the flick check: strokes are tracked across the keys.
+                val stroke = touch.stroke
+                if (stroke != null) {
+                    moveStroke(event, index, touch, stroke)
                     return true
                 }
                 if (!touch.placed.key.hasFlicks) return true
@@ -829,6 +941,46 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         }
     }
 
+    /** Feeds the batched (historical) points first, like [moveTurn]. */
+    private fun moveStroke(event: MotionEvent, index: Int, touch: ActiveTouch, stroke: StrokeEngine) {
+        val previousTarget = stroke.target
+        var changed = false
+        for (h in 0 until event.historySize) {
+            changed = stroke.move(
+                event.getHistoricalX(index, h), event.getHistoricalY(index, h), event.getHistoricalEventTime(h),
+            ) || changed
+        }
+        changed = stroke.move(event.getX(index), event.getY(index), event.eventTime) || changed
+        if (changed) {
+            strokeChanged(touch, stroke, previousTarget)
+        } else if (stroke.leftOrigin && flickPreviewEnabled) {
+            // The result bubble follows the finger.
+            invalidate()
+        }
+        scheduleStrokeTick(stroke)
+    }
+
+    private fun strokeChanged(touch: ActiveTouch, stroke: StrokeEngine, previousTarget: Int) {
+        touch.direction = when {
+            stroke.leftOrigin -> TURN_OFF_CENTER
+            stroke.latchedFlick >= 0 -> stroke.latchedFlick
+            stroke.inTapZone -> -1
+            else -> TURN_OFF_CENTER
+        }
+        if (touch.direction != -1) timer.removeCallbacks(longPressRunnable)
+        // One tap of feedback each time a target is selected.
+        if (stroke.target >= 0 && stroke.target != previousTarget && hapticEnabled) {
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        invalidate()
+    }
+
+    private fun scheduleStrokeTick(stroke: StrokeEngine) {
+        timer.removeCallbacks(strokeTick)
+        val deadline = stroke.nextDeadline() ?: return
+        if (deadline > SystemClock.uptimeMillis()) timer.postAtTime(strokeTick, deadline + 1)
+    }
+
     /**
      * [releaseTime] is the time the finger lifted; turns made just before it are
      * ignored (see [TurnEngine.release]). Null when another finger commits this touch.
@@ -838,11 +990,15 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         active = null
         timer.removeCallbacks(repeatRunnable)
         timer.removeCallbacks(longPressRunnable)
+        timer.removeCallbacks(strokeTick)
         if (fire && !touch.consumed) {
             val turn = touch.turn
+            val stroke = touch.stroke
             if (touch.trim?.armed == true) {
                 // Released in the character area: "っ" instead of the function key.
                 fire(TurnTables.TRIM_ACTION)
+            } else if (stroke != null) {
+                fire(stroke.release(releaseTime).action)
             } else if (turn != null) {
                 fire(turn.release(releaseTime).action)
             } else {
@@ -873,7 +1029,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         private const val LONG_PRESS_MS = 500L
         const val DEFAULT_FLICK_THRESHOLD_DP = 18f
 
-        /** [ActiveTouch.direction] of a turn flick touch that has left the center. */
+        /** [ActiveTouch.direction] of a turn flick or stroke touch that has left the center. */
         private const val TURN_OFF_CENTER = 4
     }
 }
