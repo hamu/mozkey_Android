@@ -44,6 +44,7 @@ import org.mozkey.inputmethod.keyboard.KeyboardView
 import org.mozkey.inputmethod.keyboard.LatinVariants
 import org.mozkey.inputmethod.keyboard.LatinWordTracker
 import org.mozkey.inputmethod.keyboard.Theme
+import org.mozkey.inputmethod.settings.ArteStrokeMode
 import org.mozkey.inputmethod.settings.Prefs
 import org.mozkey.inputmethod.zenz.ZenzManager
 import java.io.File
@@ -238,6 +239,7 @@ class MozkeyInputMethodService :
         keyboard.turnFlickEnabled = prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN
         keyboard.trimFlickEnabled = prefs.trimFlick
         keyboard.turnNumbersEnabled = prefs.turnNumbers
+        keyboard.arteWordStroke = prefs.arteStrokeMode == ArteStrokeMode.WORD
         // Trim flicks that start on the candidate bar are recognized by the keyboard.
         bar.trimTarget = keyboard
         keyboard.overflowTop = barHeight.toFloat()
@@ -462,6 +464,8 @@ class MozkeyInputMethodService :
                 keyboardView?.turnFlickEnabled = prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN
             Prefs.KEY_TRIM_FLICK -> keyboardView?.trimFlickEnabled = prefs.trimFlick
             Prefs.KEY_TURN_NUMBERS -> keyboardView?.turnNumbersEnabled = prefs.turnNumbers
+            Prefs.KEY_ARTE_STROKE_MODE ->
+                keyboardView?.arteWordStroke = prefs.arteStrokeMode == ArteStrokeMode.WORD
             Prefs.KEY_SHOW_IME_SWITCH_KEY -> updateKeyboard()
             Prefs.KEY_KEYBOARD_HEIGHT -> keyboardView?.heightScale = prefs.keyboardHeightPercent / 100f
             Prefs.KEY_KEYBOARD_DOCK, Prefs.KEY_KEYBOARD_DOCK_WIDTH -> applyDock()

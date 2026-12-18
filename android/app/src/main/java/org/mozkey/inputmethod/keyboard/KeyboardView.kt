@@ -30,6 +30,8 @@ import kotlin.math.sign
  * On the アルテ layout, a touch that starts on a consonant key or Y is recognized by
  * [StrokeEngine] (design arte-romaji §3, §6): tap, flick consonant, a stroke to a vowel
  * cell, or a swipe through several cells (きょう, てん), sent once on release.
+ * With [arteWordStroke], every アルテ key starts a [WordStrokeEngine] touch instead: a
+ * whole word in one stroke (design arte-romaji §17), with its own guide.
  */
 class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarget {
 
@@ -86,6 +88,13 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      */
     var strokeDwellRegister = false
 
+    /**
+     * アルテ word strokes (design arte-romaji §17, the setting "なぞり入力: 単語"): every
+     * アルテ key starts a [WordStrokeEngine] touch. Off = the syllable swipe of
+     * [StrokeEngine], untouched. A touch in progress keeps the engine it started with.
+     */
+    var arteWordStroke = false
+
     /** Space above / below this view that the flick guide may draw into, in pixels. */
     var overflowTop = 0f
     var overflowBottom = 0f
@@ -125,6 +134,13 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     private val guideParent = RectF()
     private val guidePlace = RectF()
     private val markOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val trailPath = android.graphics.Path()
+    private val ringRect = RectF()
 
     private val timer = Handler(Looper.getMainLooper())
     private var active: ActiveTouch? = null
@@ -159,6 +175,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         /** Set when this touch started on an アルテ consonant key or Y. */
         var stroke: StrokeEngine? = null
 
+        /** Set when this touch started on an アルテ key with [arteWordStroke] on. */
+        var word: WordStrokeEngine? = null
+
         /** [StrokeEngine.switchPending] as last shown (one tap of feedback when it turns on). */
         var switchShown = false
     }
@@ -175,6 +194,12 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     /** Applies the stroke timeouts (unlatch / cancel by resting, dwell) while the finger is still. */
     private val strokeTick = Runnable {
         val touch = active ?: return@Runnable
+        touch.word?.let { word ->
+            val previousRegistrations = word.registrations
+            if (word.tick(SystemClock.uptimeMillis())) wordChanged(touch, word, previousRegistrations)
+            scheduleWordTick(word)
+            return@Runnable
+        }
         val stroke = touch.stroke ?: return@Runnable
         val previousTarget = stroke.target
         val previousRegistrations = stroke.registrations
@@ -354,7 +379,19 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             var label = displayLabel(key)
             val turn = if (pressed) touch.turn else null
             val stroke = if (pressed) touch.stroke else null
-            if (stroke != null) {
+            val word = if (pressed) touch.word else null
+            if (word != null) {
+                if (word.switchPending) {
+                    if (!guide) label = ArteLayout.NUMBER_SWITCH_LABEL
+                } else if (word.plainDirection >= 0) {
+                    if (!guide) key.flicks.getOrNull(word.plainDirection)?.let { label = flickLabel(it) }
+                } else if (!guide) {
+                    // Without the guide the key shows what a release would enter ("きょうと", "×").
+                    if (!word.atRest) label = if (word.cancelPending) CANCEL_MARK else RomajiComposer.compose(word.romaji())
+                } else if (word.leftOrigin && word.latchedFlick >= 0) {
+                    key.flicks.getOrNull(word.latchedFlick)?.let { label = it.label }
+                }
+            } else if (stroke != null) {
                 if (stroke.switchPending) {
                     // S → up / S → K: the 10-key (Phase 3); with the guide its bubble is highlighted.
                     if (!guide) label = ArteLayout.NUMBER_SWITCH_LABEL
@@ -388,7 +425,10 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
             if (key.hasFlicks && !pressed) drawFlickHints(canvas, key, rect)
         }
-        if (flickPreviewEnabled && touch != null && touch.placed.key.hasFlicks) {
+        val wordTouch = touch?.word
+        if (flickPreviewEnabled && touch != null && wordTouch != null) {
+            drawWordGuide(canvas, touch, wordTouch)
+        } else if (flickPreviewEnabled && touch != null && touch.placed.key.hasFlicks) {
             val turn = touch.turn
             val stroke = touch.stroke
             when {
@@ -512,6 +552,129 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         val top = (stroke.y - keyHeight * 1.5f).coerceAtLeast(-overflowTop)
         guideCell.set(left, top, left + w, top + keyHeight)
         drawTurnBubble(canvas, guideCell, result, true, keyHeight)
+    }
+
+    /**
+     * アルテ word stroke guide (design arte-romaji §17.5). While the finger is on its key
+     * (and for a vowel key's plain flick, or S → K), the plain flick bubbles. Once it
+     * has left the key:
+     *  1. the trail: a line through the cells registered so far (in order) to the
+     *     finger, a dot on each, "×2" … where a cell counts more than once; cells
+     *     crossed in a straight line are not on it;
+     *  2. the syllable being made: while the letters end in consonants, each vowel
+     *     cell shows what the syllable becomes there (T: た ち つ て と; the first
+     *     consonant also Y = ky), the cell under the finger is highlighted;
+     *  3. the word so far in a band over the candidate bar (the fixed part in the text
+     *     color, what the cell under the finger adds in the accent color), or
+     *     "× 取り消し" while a release would cancel the stroke;
+     *  4. a ring around the finger filling up while it rests (one more of the letter
+     *     when it closes);
+     *  5. the result bubble above the finger only for short results (up to 2 kana).
+     */
+    private fun drawWordGuide(canvas: Canvas, touch: ActiveTouch, word: WordStrokeEngine) {
+        if (!word.leftOrigin || word.switchPending || word.plainDirection >= 0) {
+            if (touch.placed.key.hasFlicks) drawFlickPreview(canvas, touch)
+            return
+        }
+        val keyHeight = touch.placed.rect.height()
+        val accent = theme.accent
+
+        // 1. The trail.
+        val items = word.items
+        trailPath.reset()
+        items.forEachIndexed { i, e ->
+            val r = arteKeys.getOrNull(e.cell)?.rect ?: return@forEachIndexed
+            if (i == 0) trailPath.moveTo(r.centerX(), r.centerY()) else trailPath.lineTo(r.centerX(), r.centerY())
+        }
+        trailPath.lineTo(word.x, word.y)
+        trailPaint.color = (accent and 0x00FFFFFF) or 0x99000000.toInt()
+        trailPaint.strokeWidth = dp(4f)
+        canvas.drawPath(trailPath, trailPaint)
+        for (e in items) {
+            val r = arteKeys.getOrNull(e.cell)?.rect ?: continue
+            keyPaint.color = accent
+            canvas.drawCircle(r.centerX(), r.centerY(), dp(4.5f), keyPaint)
+            if (e.count > 1) drawCornerMark(canvas, r, Dir8.NE, "×${e.count}", true, keyHeight)
+        }
+
+        // 2. The syllable being made, and the cell under the finger.
+        val map = word.syllableMap()
+        for ((i, mark) in map) {
+            val rect = arteKeys.getOrNull(i)?.rect ?: continue
+            if (i == word.current) drawTurnBubble(canvas, rect, mark, true, keyHeight)
+            else drawCenterMark(canvas, rect, mark, keyHeight)
+        }
+        if (word.current >= 0 && map.none { it.first == word.current } && !word.cancelPending) {
+            arteKeys.getOrNull(word.current)?.rect?.let { rect ->
+                markOutlinePaint.color = accent
+                markOutlinePaint.strokeWidth = dp(2.5f)
+                previewRect.set(rect)
+                previewRect.inset(dp(1f), dp(1f))
+                canvas.drawRoundRect(previewRect, corner, corner, markOutlinePaint)
+            }
+        }
+
+        // 3. The word so far, over the candidate bar.
+        val result = RomajiComposer.compose(word.romaji())
+        drawWordBand(canvas, word, result, keyHeight)
+
+        // 4. The rest ring.
+        val progress = word.restProgress(SystemClock.uptimeMillis())
+        if (progress >= 0f) {
+            if (progress > REST_RING_DELAY) {
+                val radius = keyHeight * 0.42f
+                ringRect.set(word.x - radius, word.y - radius, word.x + radius, word.y + radius)
+                trailPaint.color = accent
+                trailPaint.strokeWidth = dp(3f)
+                canvas.drawArc(ringRect, -90f, 360f * progress, false, trailPaint)
+            }
+            // Keep the ring moving while the finger rests.
+            postInvalidateOnAnimation()
+        }
+
+        // 5. Short results also above the finger.
+        if (!word.cancelPending && result.length <= 2) {
+            labelPaint.textSize = keyHeight * 0.42f
+            val w = maxOf(touch.placed.rect.width(), labelPaint.measureText(result) + dp(12f)).coerceAtMost(width.toFloat())
+            val left = (word.x - w / 2f).coerceIn(0f, (width - w).coerceAtLeast(0f))
+            val top = (word.y - keyHeight * 1.5f).coerceAtLeast(-overflowTop)
+            guideCell.set(left, top, left + w, top + keyHeight)
+            drawTurnBubble(canvas, guideCell, result, true, keyHeight)
+        }
+    }
+
+    /**
+     * The word band (design §17.5-2, decision 11): over the candidate bar (inside the
+     * top of the keyboard when there is no room above), the whole width, the fixed part
+     * in the text color and the part the cell under the finger adds in the accent color.
+     */
+    private fun drawWordBand(canvas: Canvas, word: WordStrokeEngine, result: String, keyHeight: Float) {
+        val bandHeight = minOf(keyHeight * 0.8f, maxOf(overflowTop - dp(4f), keyHeight * 0.6f))
+        val top = if (overflowTop >= bandHeight + dp(2f)) -overflowTop + (overflowTop - bandHeight) / 2f else dp(2f)
+        guideCell.set(padding, top, width - padding, top + bandHeight)
+        keyPaint.color = theme.key
+        canvas.drawRoundRect(guideCell, corner, corner, keyPaint)
+        markOutlinePaint.color = theme.accent
+        markOutlinePaint.strokeWidth = dp(1.5f)
+        canvas.drawRoundRect(guideCell, corner, corner, markOutlinePaint)
+        val cancel = word.cancelPending
+        val fixed = if (cancel) "" else RomajiComposer.compose(word.registeredRomaji())
+        val text = if (cancel) CANCEL_LABEL else result
+        val head = if (!cancel && text.startsWith(fixed)) fixed else ""
+        val tail = text.substring(head.length)
+        labelPaint.textSize = bandHeight * 0.6f
+        val maxWidth = guideCell.width() - dp(16f)
+        val measured = labelPaint.measureText(text)
+        if (measured > maxWidth) labelPaint.textSize *= maxWidth / measured
+        val baseline = guideCell.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
+        val headWidth = labelPaint.measureText(head)
+        val start = guideCell.centerX() - labelPaint.measureText(text) / 2f
+        labelPaint.textAlign = Paint.Align.LEFT
+        labelPaint.color = theme.text
+        canvas.drawText(head, start, baseline, labelPaint)
+        labelPaint.color = theme.accent
+        canvas.drawText(tail, start + headWidth, baseline, labelPaint)
+        labelPaint.textAlign = Paint.Align.CENTER
     }
 
     /** A small round mark with [mark] in the middle of [r] (the アルテ target map). */
@@ -886,8 +1049,16 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                         it.down(touch.downX, touch.downY, event.eventTime)
                     }
                 }
+                // Word strokes (design §17): every アルテ key, the vowel keys E and O included.
+                val arteCell = arteKeys.indexOf(item)
+                if (arteWordStroke && arteCell >= 0) {
+                    val thresholds = StrokeEngine.Thresholds(flickThreshold, dp(1f))
+                    touch.word = WordStrokeEngine(arteCells, arteCell, thresholds).also {
+                        it.down(touch.downX, touch.downY, event.eventTime)
+                    }
+                }
                 // Consonant keys, Y, and the vowel keys with a flick consonant (A I U, design §16).
-                val arteIndex = arteKeys.indexOf(item).takeIf { it >= 0 && ArteLayout.strokes(arteCells[it]) } ?: -1
+                val arteIndex = arteCell.takeIf { !arteWordStroke && it >= 0 && ArteLayout.strokes(arteCells[it]) } ?: -1
                 if (arteIndex >= 0) {
                     val thresholds = StrokeEngine.Thresholds(flickThreshold, dp(1f), strokeDwellRegister)
                     touch.stroke = StrokeEngine(arteCells, arteIndex, thresholds).also {
@@ -924,6 +1095,11 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                     return true
                 }
                 // Before the flick check: strokes are tracked across the keys.
+                val word = touch.word
+                if (word != null) {
+                    moveWord(event, index, touch, word)
+                    return true
+                }
                 val stroke = touch.stroke
                 if (stroke != null) {
                     moveStroke(event, index, touch, stroke)
@@ -1026,6 +1202,50 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         invalidate()
     }
 
+    /** Feeds the batched (historical) points first, like [moveStroke]. */
+    private fun moveWord(event: MotionEvent, index: Int, touch: ActiveTouch, word: WordStrokeEngine) {
+        val previousRegistrations = word.registrations
+        var changed = false
+        for (h in 0 until event.historySize) {
+            changed = word.move(
+                event.getHistoricalX(index, h), event.getHistoricalY(index, h), event.getHistoricalEventTime(h),
+            ) || changed
+        }
+        changed = word.move(event.getX(index), event.getY(index), event.eventTime) || changed
+        if (changed) {
+            wordChanged(touch, word, previousRegistrations)
+        } else if (word.leftOrigin && flickPreviewEnabled) {
+            // The trail and the ring follow the finger.
+            invalidate()
+        }
+        scheduleWordTick(word)
+    }
+
+    private fun wordChanged(touch: ActiveTouch, word: WordStrokeEngine, previousRegistrations: Int) {
+        val switchPending = word.switchPending
+        touch.direction = when {
+            switchPending -> Key.UP
+            word.plainDirection >= 0 -> word.plainDirection
+            word.leftOrigin -> TURN_OFF_CENTER
+            word.latchedFlick >= 0 -> word.latchedFlick
+            word.inTapZone -> -1
+            else -> TURN_OFF_CENTER
+        }
+        if (touch.direction != -1) timer.removeCallbacks(longPressRunnable)
+        // One tap of feedback for each letter registered or counted once more by resting
+        // (design §17.2.3), and when a release would switch to the 10-key (S → K).
+        val feedback = word.registrations != previousRegistrations || switchPending && !touch.switchShown
+        touch.switchShown = switchPending
+        if (feedback && hapticEnabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        invalidate()
+    }
+
+    private fun scheduleWordTick(word: WordStrokeEngine) {
+        timer.removeCallbacks(strokeTick)
+        val deadline = word.nextDeadline() ?: return
+        if (deadline > SystemClock.uptimeMillis()) timer.postAtTime(strokeTick, deadline + 1)
+    }
+
     private fun scheduleStrokeTick(stroke: StrokeEngine) {
         timer.removeCallbacks(strokeTick)
         val deadline = stroke.nextDeadline() ?: return
@@ -1045,9 +1265,13 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         if (fire && !touch.consumed) {
             val turn = touch.turn
             val stroke = touch.stroke
+            val word = touch.word
             if (touch.trim?.armed == true) {
                 // Released in the character area: "っ" instead of the function key.
                 fire(trimAction)
+            } else if (word != null) {
+                // Null = cancelled outside the 12 keys: nothing is sent (design §17.6).
+                word.release(releaseTime).action?.let(::fire)
             } else if (stroke != null) {
                 fire(stroke.release(releaseTime).action)
             } else if (turn != null) {
@@ -1082,5 +1306,12 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
         /** [ActiveTouch.direction] of a turn flick or stroke touch that has left the center. */
         private const val TURN_OFF_CENTER = 4
+
+        /** The word band while a release would cancel the stroke, and the key label without the guide. */
+        private const val CANCEL_LABEL = "× 取り消し"
+        private const val CANCEL_MARK = "×"
+
+        /** The rest ring appears once this much of a count has passed (not while merely slowing down). */
+        private const val REST_RING_DELAY = 0.2f
     }
 }
