@@ -27,6 +27,7 @@ import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Preedit
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Result
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.SessionCommand
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoConfig.Config
+import org.mozkey.inputmethod.engine.CandidateSource
 import org.mozkey.inputmethod.engine.CommitUndoState
 import org.mozkey.inputmethod.engine.Diagnostics
 import org.mozkey.inputmethod.engine.MozcEngine
@@ -869,7 +870,15 @@ class MozkeyInputMethodService :
         val bar = candidateBar ?: return
         val list = ArrayList<CandidateBarView.Candidate>()
         var focused = -1
-        if (output.hasAllCandidateWords() && output.allCandidateWords.candidatesCount > 0) {
+        // During live conversion only candidate_window holds ids Mozc accepts for
+        // SUBMIT_CANDIDATE; all_candidate_words is then the hidden conversion list.
+        val source = CandidateSource.pick(
+            liveConversion = output.liveConversion,
+            liveConversionPending = output.liveConversionPending,
+            hasAllCandidateWords = output.hasAllCandidateWords() && output.allCandidateWords.candidatesCount > 0,
+            hasCandidateWindow = output.hasCandidateWindow() && output.candidateWindow.candidateCount > 0,
+        )
+        if (source == CandidateSource.Source.ALL_CANDIDATE_WORDS) {
             val words = output.allCandidateWords
             for (word in words.candidatesList) {
                 list.add(
@@ -880,7 +889,7 @@ class MozkeyInputMethodService :
                 )
             }
             if (words.hasFocusedIndex()) focused = words.focusedIndex
-        } else if (output.hasCandidateWindow()) {
+        } else if (source == CandidateSource.Source.CANDIDATE_WINDOW) {
             val window = output.candidateWindow
             for (candidate in window.candidateList) {
                 list.add(
