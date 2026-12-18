@@ -762,7 +762,9 @@ class StrokeEngineTest {
                     assertEquals("$g $c→${cells.joinToString("→")}", drawn(c, cells), swipe(g, c, *cells.toTypedArray()))
                 }
             }
-            assertTrue("$g $checked", checked > 700)
+            // 283 swipes per grid (6 consonants × 43 + Y × 25); the corner filter leaves
+            // out only the nearly straight ones (3 on the full width, 5 on the dock).
+            assertTrue("$g $checked", checked >= 275)
         }
     }
 
