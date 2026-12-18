@@ -148,6 +148,11 @@ class Key(
      * tree (わ), so such a key keeps the plain flick.
      */
     val turnRootWithoutNumbers: TurnNode? = turnRoot,
+    /**
+     * The role of a key in the アルテ 12-key area (design §2.1): consonant keys and Y
+     * begin strokes ([StrokeEngine]), vowel keys are their targets. Null elsewhere.
+     */
+    val arte: ArteRole? = null,
 ) {
     val hasFlicks: Boolean get() = flicks.any { it != null }
 
@@ -162,10 +167,13 @@ class Key(
 class KeyboardLayout(val rows: List<List<Key>>, val rowHeightDp: Float)
 
 enum class KeyboardMode {
-    KANA_FLICK, KANA_QWERTY, ALPHABET, ALPHABET_FLICK, SYMBOL_1, SYMBOL_2;
+    KANA_FLICK, KANA_QWERTY, KANA_ARTE, ALPHABET, ALPHABET_FLICK, SYMBOL_1, SYMBOL_2;
 
     /** The two alphabet keyboards (QWERTY and 12-key flick): direct input, shift applies. */
     val isAlphabet: Boolean get() = this == ALPHABET || this == ALPHABET_FLICK
+
+    /** The kana keyboards: keys go through Mozc, and ⌫ / space edit the composition. */
+    val isKana: Boolean get() = this == KANA_FLICK || this == KANA_QWERTY || this == KANA_ARTE
 }
 
 object KeyboardLayouts {
@@ -173,6 +181,7 @@ object KeyboardLayouts {
     fun forMode(mode: KeyboardMode, showSwitchKey: Boolean = true): KeyboardLayout = when (mode) {
         KeyboardMode.KANA_FLICK -> kanaFlick(showSwitchKey)
         KeyboardMode.KANA_QWERTY -> kanaQwerty(showSwitchKey)
+        KeyboardMode.KANA_ARTE -> kanaArte(showSwitchKey)
         KeyboardMode.ALPHABET -> alphabet
         KeyboardMode.ALPHABET_FLICK -> if (showSwitchKey) alphabetFlickWithSwitch else alphabetFlickNoSwitch
         KeyboardMode.SYMBOL_1 -> symbols1(showSwitchKey)
@@ -281,6 +290,25 @@ object KeyboardLayouts {
             ),
         ),
     )
+
+    // ---- かな (アルテローマ字) -------------------------------------------------
+    // The function key columns of the kana flick keyboard (same shape and height, so
+    // switching to ABC / 記号 and back keeps the keyboard height) around the アルテ
+    // 12-key area (ArteLayout.KEYS, design §2.1).
+    private fun kanaArte(showSwitchKey: Boolean): KeyboardLayout {
+        val k = ArteLayout.KEYS
+        return KeyboardLayout(
+            rowHeightDp = 54f,
+            rows = listOf(
+                listOf(switchKeySlot(showSwitchKey)) + k[0] +
+                    fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, repeatable = true),
+                listOf(fn("←", FunctionKey.LEFT, repeatable = true)) + k[1] +
+                    fn("→", FunctionKey.RIGHT, repeatable = true),
+                listOf(fn("記号", FunctionKey.MODE_SYMBOL)) + k[2] + fn(LABEL_SPACE, FunctionKey.SPACE),
+                listOf(fn("ABC", FunctionKey.MODE_ALPHABET)) + k[3] + fn(LABEL_ENTER, FunctionKey.ENTER),
+            ),
+        )
+    }
 
     // ---- かな (QWERTY ローマ字) -----------------------------------------------
     private fun kanaQwerty(showSwitchKey: Boolean) = KeyboardLayout(

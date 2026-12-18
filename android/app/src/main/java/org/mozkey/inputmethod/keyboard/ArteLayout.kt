@@ -1,0 +1,103 @@
+package org.mozkey.inputmethod.keyboard
+
+/** The role of a key in the アルテ 12-key area (design §2.1). */
+enum class ArteRole {
+    /** K H S T N R: begins a stroke (consonant → vowel). */
+    CONSONANT,
+
+    /** Y: begins a stroke like a consonant (Y → A = や), and is a target after one (K → Y = ky). */
+    Y,
+
+    /** A I U E O: tap / flick only, never the start of a stroke; the targets of strokes. */
+    VOWEL,
+}
+
+/**
+ * The アルテローマ字 12-key area (design §2). Every key sends lower-case romaji to
+ * Mozc's QWERTY mobile table (`MozcChar` / `MozcSequence`); the labels follow the
+ * original (upper case, with a few lower-case flick letters). The symbols the table
+ * has no row for (！？（）〜) are sent as full-width text with `MozcAsIs`
+ * (owner's decision 7).
+ *
+ * ```
+ *   A (左 c・上 X)            K (上 F・右 G)   H (上 P・右 B)
+ *   Y (左 L)                  S (右 z)         T (右 D)
+ *   I (左 Q)                  N (右 M)         R (上 J・右 W)
+ *   U (左 v・右 。・下 〜)    E (左 ！・右 、・下 （)   O (左 ？・右 ー・下 ）)
+ * ```
+ */
+object ArteLayout {
+
+    private fun letter(label: String, code: Char) = Flick(label, KeyAction.MozcChar(code.code))
+
+    private fun asIs(text: String) = Flick(text, KeyAction.MozcAsIs(text))
+
+    private fun key(
+        label: String, code: Char, role: ArteRole,
+        left: Flick? = null, up: Flick? = null, right: Flick? = null, down: Flick? = null,
+    ) = Key(label, KeyAction.MozcChar(code.code), listOf(left, up, right, down), arte = role)
+
+    /**
+     * The horizontal flicks between the bottom-row vowels, keyed by (from, to) vowel:
+     * U → E = 。, E → U = ！, E → O = 、, O → E = ？ (the exceptions of the original's
+     * vowel pairs). Owner's decision 3: they apply only when the touch starts on the
+     * vowel key (a plain flick, which is all Phase 1 has). After a consonant the same
+     * moves are ordinary vowel pairs (くえ・けう・けお・こえ) unless
+     * [PUNCTUATION_PAIRS_AFTER_CONSONANT] is switched, so the rule is data, not code
+     * (the Phase 2 swipe reads it).
+     */
+    val VOWEL_PAIR_PUNCTUATION: Map<Pair<Char, Char>, Flick> = mapOf(
+        ('u' to 'e') to letter("。", '.'),
+        ('e' to 'u') to asIs("！"),
+        ('e' to 'o') to letter("、", ','),
+        ('o' to 'e') to asIs("？"),
+    )
+
+    /** See [VOWEL_PAIR_PUNCTUATION]. False = after a consonant they are vowel pairs (decision 3). */
+    const val PUNCTUATION_PAIRS_AFTER_CONSONANT = false
+
+    private fun pair(from: Char, to: Char): Flick = VOWEL_PAIR_PUNCTUATION.getValue(from to to)
+
+    /** The 12 keys by row (4 rows × 3), left to right. */
+    val KEYS: List<List<Key>> = listOf(
+        listOf(
+            key("A", 'a', ArteRole.VOWEL, left = letter("c", 'c'), up = letter("X", 'x')),
+            key("K", 'k', ArteRole.CONSONANT, up = letter("F", 'f'), right = letter("G", 'g')),
+            key("H", 'h', ArteRole.CONSONANT, up = letter("P", 'p'), right = letter("B", 'b')),
+        ),
+        listOf(
+            key("Y", 'y', ArteRole.Y, left = letter("L", 'l')),
+            key("S", 's', ArteRole.CONSONANT, right = letter("z", 'z')),
+            key("T", 't', ArteRole.CONSONANT, right = letter("D", 'd')),
+        ),
+        listOf(
+            key("I", 'i', ArteRole.VOWEL, left = letter("Q", 'q')),
+            key("N", 'n', ArteRole.CONSONANT, right = letter("M", 'm')),
+            key("R", 'r', ArteRole.CONSONANT, up = letter("J", 'j'), right = letter("W", 'w')),
+        ),
+        listOf(
+            key("U", 'u', ArteRole.VOWEL, left = letter("v", 'v'), right = pair('u', 'e'), down = asIs("〜")),
+            key("E", 'e', ArteRole.VOWEL, left = pair('e', 'u'), right = pair('e', 'o'), down = asIs("（")),
+            key("O", 'o', ArteRole.VOWEL, left = pair('o', 'e'), right = letter("ー", '-'), down = asIs("）")),
+        ),
+    )
+
+    /**
+     * The [StrokeEngine] cell of an アルテ key placed at [area], or null for any other
+     * key. The flick consonants are the letter flicks of consonant keys and of Y; only
+     * the consonant keys' ones go on to a vowel (Y's L is a plain flick, decision 6).
+     * Vowel keys latch nothing: their flicks stay plain flicks.
+     */
+    fun cell(key: Key, area: TrimTracker.Area): StrokeEngine.Cell? {
+        val role = key.arte ?: return null
+        val letter = (key.action as? KeyAction.MozcChar)?.code?.toChar() ?: return null
+        val flicks = (Key.LEFT..Key.DOWN).map { i ->
+            if (role == ArteRole.VOWEL) {
+                null
+            } else {
+                (key.flicks.getOrNull(i)?.action as? KeyAction.MozcChar)?.code?.toChar()?.takeIf { it in 'a'..'z' }
+            }
+        }
+        return StrokeEngine.Cell(area, role, letter, flicks, flicksStroke = role == ArteRole.CONSONANT)
+    }
+}
