@@ -5,13 +5,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.acos
+import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * アルテ word strokes (design §17, W1 and W2). Synthetic paths as in StrokeEngineTest: 1 px =
+ * アルテ word strokes (design §17, W1, W2 and W3). Synthetic paths as in StrokeEngineTest: 1 px =
  * 1 dp, the default flick threshold (18 dp), the keys placed as KeyboardView.placeKeys
  * does (5 equal columns with the function keys left and right, 3 dp gaps), on the
  * full-width keyboard (keys about 70 × 54 dp) and the 60 % side dock (42 × 54 dp).
@@ -120,6 +123,42 @@ class WordStrokeEngineTest {
          * the rest may have begun a step or two before the path's end (within 4 dp).
          */
         fun stop(): Long = engine.nextDeadline()!! - WordStrokeEngine.WORD_STOP_MS
+
+        /**
+         * A loop (W3): onto the circle of [radius] × the key's shorter side round the
+         * middle of [label] (moved by [ox], [oy] of the key's size) where the finger runs
+         * onto it tangentially (from inside the circle: straight out to it, below the
+         * middle when at the middle), then [turns] times round it, 36 steps a turn, 8 ms
+         * apart. Clockwise on the screen, or counterclockwise.
+         */
+        fun loopIn(
+            label: String, turns: Float = 1f, clockwise: Boolean = true,
+            radius: Float = 0.3f, ox: Float = 0f, oy: Float = 0f,
+        ): Word {
+            val c = grid.cell(label)
+            val r = radius * minOf(c.width, c.height).toDouble()
+            val cx = c.centerX + ox * c.width.toDouble()
+            val cy = c.centerY + oy * c.height.toDouble()
+            val sign = if (clockwise) -1.0 else 1.0
+            val dx = x - cx
+            val dy = -(y - cy)
+            val d = hypot(dx, dy)
+            val a0 = when {
+                d > r * 1.05 -> atan2(dy, dx) + sign * acos(r / d)
+                d > 1e-6 -> atan2(dy, dx)
+                else -> -PI / 2
+            }
+            to((cx + r * cos(a0)).toFloat(), (cy - r * sin(a0)).toFloat())
+            val n = ceil(36.0 * turns).toInt().coerceAtLeast(1)
+            for (i in 1..n) {
+                val a = a0 + sign * 2 * PI * turns * i / n
+                time += 8
+                x = (cx + r * cos(a)).toFloat()
+                y = (cy - r * sin(a)).toFloat()
+                engine.move(x, y, time)
+            }
+            return this
+        }
 
         fun release(afterMs: Long = 100): WordStrokeEngine.Result = engine.release(time + afterMs)
         fun up(afterMs: Long = 100): String = release(afterMs).romaji
@@ -972,6 +1011,266 @@ class WordStrokeEngineTest {
             assertEquals("$g", "ko--", long.up())
             val farLong = Word(g, "K").path("O").out("O", Key.RIGHT, 0.7f).rest(two)
             assertNull("$g", farLong.release().action)
+        }
+    }
+
+    // ------------------------------------------------------------ the loop in a cell (W3, design §20)
+
+    private fun loopLetters(w: Word): String = w.engine.items.filter { it.loop >= 0 }.joinToString("") { it.letter.toString().repeat(it.count) }
+
+    /** The inward flick letters (no spill reaches them) are the loop letters: K → G, S → z, N → M, R → J. */
+    @Test
+    fun theLoopLettersAreTheInwardFlicks() {
+        for (g in both) {
+            val found = HashMap<String, Pair<Char, Int>>()
+            for (i in g.cells.indices) {
+                val label = g.keys[i].label
+                // From a vowel key in another part of the keys (U below, A above), so the word has begun.
+                val w = Word(g, if (i < 6) "U" else "A").loopIn(label)
+                w.engine.items.lastOrNull { it.loop >= 0 }?.let { found[label] = it.letter to it.loop }
+            }
+            assertEquals(
+                "$g",
+                mapOf("K" to ('g' to Key.RIGHT), "S" to ('z' to Key.RIGHT), "N" to ('m' to Key.RIGHT), "R" to ('j' to Key.UP)),
+                found,
+            )
+        }
+    }
+
+    /**
+     * A loop in K S N R puts in G z M J, either way round, on both key sizes, and the
+     * word goes on to the vowel (か行 → が行 in one stroke): あご, かじ, あま, あじあ,
+     * まんが (M latched on N, then N → K: loop → A).
+     */
+    @Test
+    fun aLoopPutsInTheInwardFlickLetter() {
+        for (g in both) {
+            for (cw in listOf(true, false)) {
+                val m = "$g clockwise $cw"
+                assertEquals(m, "ago", Word(g, "A").loopIn("K", clockwise = cw).path("O").up())
+                assertEquals(m, "kazi", Word(g, "K").path("A").loopIn("S", clockwise = cw).path("I").up())
+                assertEquals(m, "ama", Word(g, "A").loopIn("N", clockwise = cw).path("A").up())
+                assertEquals(m, "ajia", Word(g, "A").loopIn("R", clockwise = cw).path("IA").up())
+                val manga = Word(g, "N").flick(0.0, 25f).path("AN").loopIn("K", clockwise = cw).path("A").up()
+                assertEquals(m, "manga", manga)
+                assertEquals(m, "まんが", RomajiComposer.compose(manga))
+            }
+        }
+    }
+
+    /** On the key the stroke starts on, a loop is the first letter's flick (as the latch): がっこう, ざっし, じ. */
+    @Test
+    fun aLoopOnTheFirstKey() {
+        for (g in both) {
+            for (cw in listOf(true, false)) {
+                val m = "$g clockwise $cw"
+                val gakkou = Word(g, "K").loopIn("K", clockwise = cw).path("A").path("K").rest(two).path("OU").up()
+                assertEquals(m, "gakkou", gakkou)
+                assertEquals(m, "がっこう", RomajiComposer.compose(gakkou))
+                assertEquals(m, "zassi", Word(g, "S").loopIn("S", clockwise = cw).path("A").path("S").rest(two).path("I").up())
+                assertEquals(m, "ji", Word(g, "R").loopIn("R", clockwise = cw).path("I").up())
+                // Lifted right there (even at once: the loop is no slip to undo): the letter alone.
+                assertEquals(m, "g", Word(g, "K").loopIn("K", clockwise = cw).up())
+                assertEquals(m, "g", Word(g, "K").loopIn("K", clockwise = cw).up(0))
+                val w = Word(g, "K").loopIn("K", clockwise = cw)
+                assertEquals(m, Key.RIGHT, w.engine.latchedFlick)
+                assertTrue(m, w.engine.leftOrigin)
+                // Again on the same key later in the word: が, then が again.
+                assertEquals(m, "gaga", Word(g, "K").loopIn("K", clockwise = cw).path("A").loopIn("K", clockwise = cw).path("A").up())
+            }
+        }
+    }
+
+    /**
+     * The loop closes at Loop.TURN_DEG (300°: about 0.85 of a circle entered on its
+     * tangent); drawn on, each further full circle is one more letter (gg = っg), so
+     * one and a half times round is still one letter.
+     */
+    @Test
+    fun aSecondLoopMakesTwo() {
+        assertEquals(300f, WordStrokeEngine.Loop.TURN_DEG, 0f)
+        assertEquals(360f, WordStrokeEngine.Loop.REPEAT_TURN_DEG, 0f)
+        for (g in both) {
+            for (cw in listOf(true, false)) {
+                val m = "$g clockwise $cw"
+                assertEquals(m, "ako", Word(g, "A").loopIn("K", turns = 0.75f, clockwise = cw).path("O").up())
+                assertEquals(m, "ago", Word(g, "A").loopIn("K", turns = 0.9f, clockwise = cw).path("O").up())
+                assertEquals(m, "ago", Word(g, "A").loopIn("K", turns = 1.25f, clockwise = cw).path("O").up())
+                assertEquals(m, "ago", Word(g, "A").loopIn("K", turns = 1.5f, clockwise = cw).path("O").up())
+                val aggo = Word(g, "A").loopIn("K", turns = 2f, clockwise = cw).path("O").up()
+                assertEquals(m, "aggo", aggo)
+                assertEquals(m, "あっご", RomajiComposer.compose(aggo))
+            }
+        }
+    }
+
+    /**
+     * With resting (§18.7): after the loop, still in the cell, a rest counts on (250 ms:
+     * gg, 750 ms: ggg); before it, the rested kk becomes gg. On N the n stays (ん + M:
+     * さんま = S → A → N, rest, loop → A), without the rest the loop is M alone (さま).
+     */
+    @Test
+    fun restingAroundALoop() {
+        for (g in both) {
+            for (cw in listOf(true, false)) {
+                val m = "$g clockwise $cw"
+                assertEquals(m, "aggo", Word(g, "A").loopIn("K", clockwise = cw).rest(two).path("O").up())
+                assertEquals(m, "agggo", Word(g, "A").loopIn("K", clockwise = cw).rest(three).path("O").up())
+                assertEquals(m, "aggo", Word(g, "A").path("K").rest(two).loopIn("K", clockwise = cw).path("O").up())
+                assertEquals(m, "ago", Word(g, "A").path("K").rest(one).loopIn("K", clockwise = cw).path("O").up())
+                val sanma = Word(g, "S").path("AN").rest(one).loopIn("N", clockwise = cw).path("A").up()
+                assertEquals(m, "sanma", sanma)
+                assertEquals(m, "さんま", RomajiComposer.compose(sanma))
+                assertEquals(m, "sama", Word(g, "S").path("A").loopIn("N", clockwise = cw).path("A").up())
+            }
+        }
+    }
+
+    /**
+     * A loop drawn over the edge of its cell (off the middle by 20 % of the key, up to
+     * 0.38 of the key's shorter side round) registers none of the cells next to it:
+     * the corners it made there are dropped when it closes, those after it in its box
+     * are none.
+     */
+    @Test
+    fun aLoopOverTheCellsNextToItRegistersNone() {
+        val offsets = listOf(0.2f to 0f, -0.2f to 0f, 0f to 0.2f, 0f to -0.15f, 0.2f to 0.2f, -0.2f to 0.2f)
+        var checked = 0
+        for (g in both) {
+            for (cw in listOf(true, false)) {
+                for ((ox, oy) in offsets) {
+                    for (radius in listOf(0.3f, 0.38f)) {
+                        val m = "$g clockwise $cw ($ox, $oy) $radius"
+                        assertEquals(m, "ago", Word(g, "A").loopIn("K", clockwise = cw, radius = radius, ox = ox, oy = oy).path("O").up())
+                        assertEquals(m, "kazi", Word(g, "K").path("A").loopIn("S", clockwise = cw, radius = radius, ox = ox, oy = oy).path("I").up())
+                        assertEquals(m, "ama", Word(g, "A").loopIn("N", clockwise = cw, radius = radius, ox = ox, oy = oy).path("A").up())
+                        checked += 3
+                    }
+                }
+            }
+        }
+        assertEquals(2 * 2 * 6 * 2 * 3, checked)
+    }
+
+    /**
+     * On the docked keys a loop in R or K may reach past the spill distance out of the
+     * 12 keys (R → right = W, K → up = F): the loop wins, no spill (out there it still
+     * counts as the cell next to it).
+     */
+    @Test
+    fun aLoopOverTheEdgeOfTheKeysIsNoSpill() {
+        val g = docked
+        for (cw in listOf(true, false)) {
+            for (inset in listOf(3f, 5f)) {
+                val m = "clockwise $cw inset $inset"
+                val r = g.cell("R")
+                assertEquals(m, "ajia", Word(g, "A").loopIn("R", clockwise = cw, radius = 0.44f, ox = (g.right - inset - r.centerX) / r.width).path("IA").up())
+                val k = g.cell("K")
+                assertEquals(m, "tago", Word(g, "T").path("A").loopIn("K", clockwise = cw, radius = 0.44f, oy = (g.top + inset - k.centerY) / k.height).path("O").up())
+            }
+        }
+    }
+
+    /**
+     * Back and forth between two cells, the hairpins rounded the same way round each
+     * time (an oval): no loop, the box is a key long (K → A → K → A …).
+     */
+    @Test
+    fun roundedHairpinsAreNoLoop() {
+        for (g in both) {
+            for (rr in listOf(4f, 8f, 12f)) {
+                val ak = oval(g, "A", "K", 4, rr)
+                assertEquals("$g $rr", "", loopLetters(ak))
+                assertEquals("$g $rr", "akaka", ak.up())
+                assertEquals("$g $rr", "", loopLetters(oval(g, "K", "H", 4, rr)))
+            }
+        }
+    }
+
+    /** Back and forth between [a] and [b] (one row) [n] times on two lanes [rr] apart, turning round half circles the same way each time. */
+    private fun oval(g: Grid, a: String, b: String, n: Int, rr: Float): Word {
+        val ca = g.cell(a)
+        val cb = g.cell(b)
+        val w = Word(g, a)
+        val cy = ca.centerY
+        w.to(ca.centerX, cy - rr)
+        var lane = 0
+        for (i in 0 until n) {
+            val tx = if (i % 2 == 0) cb.centerX else ca.centerX
+            w.to(tx, if (lane == 0) cy - rr else cy + rr)
+            for (k in 1..12) {
+                val angle = PI * k / 12
+                val px = if (i % 2 == 0) tx + rr * sin(angle) else tx - rr * sin(angle)
+                val py = if (i % 2 == 0) cy - rr * cos(angle) else cy + rr * cos(angle)
+                w.time += 8
+                w.x = px.toFloat()
+                w.y = py.toFloat()
+                w.engine.move(w.x, w.y, w.time)
+            }
+            lane = 1 - lane
+        }
+        return w
+    }
+
+    /** No loop in a cell without an inward flick letter, nor of the wrong size (a finger rolling, a circle wider than a key). */
+    @Test
+    fun noLoopWithoutALetterOrAtTheWrongSize() {
+        for (g in both) {
+            for (label in listOf("H", "T", "Y", "A", "E")) {
+                assertEquals("$g $label", "", loopLetters(Word(g, "K").path("O").loopIn(label)))
+            }
+            assertEquals("$g", "", loopLetters(Word(g, "A").loopIn("K", radius = 0.06f)))
+            assertEquals("$g", "", loopLetters(Word(g, "A").loopIn("K", radius = 0.55f)))
+            assertEquals("$g", "g", loopLetters(Word(g, "A").loopIn("K", radius = 0.42f)))
+        }
+    }
+
+    /**
+     * The guide while a loop turns (§20): the cell, the progress growing toward 1, the
+     * way round, the letter's side, how many it would make and the word before it
+     * (band "あG"); closed, one feedback and the letter in the word; a second loop shows
+     * ×2, as does a loop after a rested kk.
+     */
+    @Test
+    fun loopGuideState() {
+        for (g in both) {
+            for (cw in listOf(true, false)) {
+                val m = "$g clockwise $cw"
+                val w = Word(g, "A").loopIn("K", turns = 0.6f, clockwise = cw)
+                val e = w.engine
+                assertEquals(m, g.index("K"), e.loopCell)
+                val p1 = e.loopProgress
+                assertTrue("$m $p1", p1 >= WordStrokeEngine.Loop.SHOW_FRACTION && p1 < 1f)
+                assertEquals(m, cw, e.loopClockwise)
+                assertEquals(m, Key.RIGHT, e.loopSide)
+                assertEquals(m, 1, e.loopCount)
+                assertEquals(m, "a", e.registeredRomajiBeforeLoop())
+                w.loopIn("K", turns = 0.1f, clockwise = cw)
+                assertTrue(m, e.loopProgress > p1)
+                val before = e.registrations
+                w.loopIn("K", turns = 0.2f, clockwise = cw)
+                assertEquals(m, -1, e.loopCell)
+                assertEquals(m, -1f, e.loopProgress, 0f)
+                assertEquals(m, before + 1, e.registrations)
+                assertEquals(m, "ag", e.items.joinToString("") { it.letter.toString().repeat(it.count) })
+                assertEquals(m, Key.RIGHT, e.items.last().loop)
+                assertEquals(m, "a", e.registeredRomaji())
+                // Round again: toward a second one.
+                w.loopIn("K", turns = 0.7f, clockwise = cw)
+                assertEquals(m, g.index("K"), e.loopCell)
+                assertEquals(m, 2, e.loopCount)
+                assertEquals(m, "a", e.registeredRomajiBeforeLoop())
+                // After a rested kk: gg.
+                val kk = Word(g, "A").path("K").rest(two).loopIn("K", turns = 0.5f, clockwise = cw)
+                assertEquals(m, g.index("K"), kk.engine.loopCell)
+                assertEquals(m, 2, kk.engine.loopCount)
+                assertEquals(m, "a", kk.engine.registeredRomajiBeforeLoop())
+                // On the first key, before it has left: the band shows the letter alone.
+                val first = Word(g, "K").loopIn("K", turns = 0.6f, clockwise = cw)
+                assertEquals(m, g.index("K"), first.engine.loopCell)
+                assertFalse(m, first.engine.leftOrigin)
+                assertEquals(m, "", first.engine.registeredRomajiBeforeLoop())
+            }
         }
     }
 }

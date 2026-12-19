@@ -75,8 +75,17 @@ import kotlin.math.min
  *    back adds none of its own; a rest back on the cell goes on counting. Lifted out
  *    there the cancel / overshoot rules stay (the cancel always works).
  *
- * Not yet (design §17.8): G Z M in the middle of a word (W3, a loop in the cell: for
- * now lift before them and latch), undoing the last stroke with ⌫ (W4).
+ *  - A small loop in a cell (W3, design §20, a prototype: [Loop]): the inward flick
+ *    letters, which no spill reaches (K → right = G, S → z, N → M, R → up = J), are put
+ *    in by turning [Loop.TURN_DEG] one way (either way round) within a box smaller than
+ *    the cell, mostly in that cell: あご = A → K, loop → O; まんが = M … N → K, loop →
+ *    A; K, loop → I = "gi" (on the first key as the latch). The cell's own letter
+ *    registered before the loop is replaced (k → g, rested kk → gg; not on N: n + m is
+ *    ん + M); what the loop ran over since it began (corners in the cells next to it, a
+ *    Y, a spill) is dropped when it closes, and corners in its box after it are none.
+ *    A second loop makes two (gg), and a rest after it counts on as on any cell.
+ *
+ * Not yet (design §17.8): undoing the last stroke with ⌫ (W4).
  */
 class WordStrokeEngine(
     private val cells: List<StrokeEngine.Cell>,
@@ -87,11 +96,17 @@ class WordStrokeEngine(
     /**
      * One letter of the word: [cell] typed [count] times as [letter]. [spill] is the
      * side (Key.LEFT..Key.DOWN) of a flick letter put in by spilling out of the 12 keys
-     * and back (W2), else -1.
+     * and back (W2), else -1. [loop] is the side of the inward flick letter put in by a
+     * small loop in the cell (W3: K → G, S → z, N → M, R → J), else -1.
      */
-    class Element(val id: Int, val cell: Int, val letter: Char, val count: Int, val rested: Boolean, val spill: Int = -1) {
-        fun with(count: Int = this.count, rested: Boolean = this.rested, letter: Char = this.letter, spill: Int = this.spill) =
-            Element(id, cell, letter, count, rested, spill)
+    class Element(
+        val id: Int, val cell: Int, val letter: Char, val count: Int, val rested: Boolean,
+        val spill: Int = -1, val loop: Int = -1,
+    ) {
+        fun with(
+            count: Int = this.count, rested: Boolean = this.rested, letter: Char = this.letter,
+            spill: Int = this.spill, loop: Int = this.loop,
+        ) = Element(id, cell, letter, count, rested, spill, loop)
     }
 
     /** What a release enters; [action] is null when the stroke was cancelled (nothing is sent). */
@@ -105,6 +120,14 @@ class WordStrokeEngine(
     )
 
     private class Point(val time: Long, val x: Float, val y: Float)
+
+    /**
+     * A point of the loop tracking (W3): the path resampled every [Loop.STEP_DP]. [turn]
+     * is the heading change summed up to the segment ending here (degrees,
+     * counterclockwise positive), [cell] the cell holding that segment's middle (-1 for
+     * none) and [length] its length.
+     */
+    private class LoopNode(val time: Long, val x: Float, val y: Float, val turn: Float, val cell: Int, val length: Float)
 
     private val start = cells[origin]
     private val vowelOrigin = start.role == ArteRole.VOWEL
@@ -135,6 +158,18 @@ class WordStrokeEngine(
             }
         }
     }
+
+    /**
+     * W3: the side (Key.LEFT..Key.DOWN) of each cell's inward flick letter, the one a
+     * small loop in the cell puts in, or -1: a letter flick toward another cell of the
+     * 12 keys (so no spill can reach it). K → right = G, S → right = z, N → right = M,
+     * R → up = J; every other letter flick faces the outside (W2) or is none.
+     */
+    private val loopSides: IntArray = IntArray(cells.size) { i ->
+        (Key.LEFT..Key.DOWN).firstOrNull { side -> cells[i].flicks.getOrNull(side) != null && spills[i][side] == null } ?: -1
+    }
+
+    private val loopMaxSize = Loop.MAX_SIZE_FACTOR * cells.map { min(it.width, it.height) }.average().toFloat()
 
     /** The cell straight above the key (S → K), or -1; only for a key with an up switch. */
     private val above: Int = if (start.upSwitch == null) {
@@ -201,6 +236,44 @@ class WordStrokeEngine(
     private var outVisit = -1
     private var outDwell = 0
 
+    // The excursion out of the 12 keys a loop closed on (W3): coming back spills nothing.
+    private var awayLooped = false
+
+    /** When the last loop closed (a release just after it is no slip to undo). */
+    private var loopClosedAt = Long.MIN_VALUE
+
+    // Loop tracking (W3): the resampled path since the last reset, the heading of its
+    // last segment, the candidate shown by the guide (the window turning the most) and
+    // the box of the last loop (corners in it belong to the loop).
+    private val loopNodes = ArrayList<LoopNode>()
+    private var loopHeading = 0f
+    private var loopHasHeading = false
+    private var loopTurn = 0f
+    private var loopFrom = -1L
+    private var loopBoxCell = -1
+    private var loopBoxLeft = 0f
+    private var loopBoxTop = 0f
+    private var loopBoxRight = 0f
+    private var loopBoxBottom = 0f
+
+    /**
+     * While the finger turns in a cell with an inward flick letter (W3): that cell,
+     * once the turn reaches [Loop.SHOW_FRACTION] of a loop; -1 otherwise.
+     */
+    var loopCell = -1
+        private set
+
+    /** How far the loop in [loopCell] has turned (0..1; 1 closes it), or -1. */
+    var loopProgress = -1f
+        private set
+
+    /** The loop of [loopCell] turns clockwise on the screen. */
+    var loopClockwise = false
+        private set
+
+    /** The side (Key.LEFT..Key.DOWN) of [loopCell]'s inward flick letter (G z M J), or -1. */
+    val loopSide: Int get() = if (loopCell >= 0) loopSides[loopCell] else -1
+
     private val list = ArrayList<Element>()
     private var nextId = 0
 
@@ -264,7 +337,7 @@ class WordStrokeEngine(
      * side it is out on has a flick letter that coming back would put in (W2), else -1.
      */
     val spillCell: Int
-        get() = if (away && spillAllowed() && spillLetter(awayCell, awaySide) != null) awayCell else -1
+        get() = if (away && !awayLooped && spillAllowed() && spillLetter(awayCell, awaySide) != null) awayCell else -1
 
     /** The side (Key.LEFT..Key.DOWN) of [spillCell], or -1. */
     val spillDirection: Int
@@ -299,6 +372,24 @@ class WordStrokeEngine(
      */
     fun registeredRomajiBeforeSpill(): String =
         if (spillCount > 0) romajiOf(list.filter { it.id != outVisit }, -1, -1) else registeredRomaji()
+
+    /**
+     * While a loop is under way ([loopCell] ≥ 0): how many of the inward flick letter
+     * the word would have there once it closes (1; 2 for a second loop or a rested kk).
+     */
+    val loopCount: Int
+        get() = if (loopCell >= 0) loopResult(loopCell, loopFrom, -1).second.count else 0
+
+    /**
+     * While a loop is under way: the registered romaji as the closed loop would leave
+     * it, without its flick letter (the guide shows that one as its label, [loopCount]
+     * times: "あG", "まんG"); the letters the loop has run over do not count.
+     */
+    fun registeredRomajiBeforeLoop(): String {
+        if (loopCell < 0) return registeredRomaji()
+        val (items, e) = loopResult(loopCell, loopFrom, -1)
+        return romajiOf(items.filter { it.id != e.id }, -1, -1)
+    }
 
     /**
      * The target map of the guide (design §17.5-3): while the letters end in
@@ -356,11 +447,13 @@ class WordStrokeEngine(
         pivotY = y
         insideX = x
         insideY = y
+        restartLoop(time, x, y)
     }
 
     /** Returns true when the state shown by the guide changed. */
     fun move(x: Float, y: Float, time: Long): Boolean {
         val before = snapshot()
+        val loopBefore = loopShown()
         checkTimeouts(time)
         this.x = x
         this.y = y
@@ -377,17 +470,19 @@ class WordStrokeEngine(
             setHead()
         }
         if (!leftOrigin && !inHold(origin, x, y)) leftOrigin = true
+        if (loopBoxCell >= 0 && loopBoxDistance(x, y) > 2 * thresholds.turn) loopBoxCell = -1
         trackCorner(x, y, time)
         trackY(x, y, time)
         trackSpill(x, y, time)
         updateCurrent(time)
+        trackLoop(x, y, time)
         syncOut(time)
         if (hypot(x - restX, y - restY) > StrokeEngine.REST_RADIUS_DP * thresholds.density) {
             resetRest(time)
             restX = x
             restY = y
         }
-        return snapshot() != before
+        return snapshot() != before || loopShown() != loopBefore
     }
 
     /** Applies the timeouts (unlatch, rest counts) while the finger does not move. */
@@ -634,6 +729,8 @@ class WordStrokeEngine(
         pivotX = x
         pivotY = y
         hasHeading = false
+        // A loop drawn after the stop starts there (W3): it never reaches back over the count.
+        restartLoop(time, x, y)
         val index = list.indexOfFirst { it.id == visit }
         if (index >= 0) {
             val e = list[index]
@@ -669,6 +766,7 @@ class WordStrokeEngine(
         pivotX = x
         pivotY = y
         hasHeading = false
+        restartLoop(time, x, y)
         val index = list.indexOfFirst { it.id == outVisit }
         if (index >= 0) {
             val e = list[index]
@@ -710,6 +808,8 @@ class WordStrokeEngine(
         val last = items.last()
         if (last.cell != cell) return false
         if (last.letter == cells[cell].letter) return true
+        // A loop's letter (W3): back on the cell it is the same visit (a rest doubles it).
+        if (last.loop >= 0) return true
         return last.spill >= 0 && !(cells[cell].role == ArteRole.VOWEL && last.letter in 'a'..'z')
     }
 
@@ -807,6 +907,9 @@ class WordStrokeEngine(
         // reaches into H, then on to a vowel) is no letter: the cell next to the key in
         // the flick's direction is always a consonant, and "gh", "jt" … spell nothing.
         if (list.size == 1 && latchedFlick >= 0 && cell == latchNeighbor()) return
+        // After a loop (W3), a corner in its box is the end of the loop, not a letter
+        // (a loop drawn over the edge of the cell must not register the cell next to it).
+        if (loopBoxCell >= 0 && cell != loopBoxCell && loopBoxDistance(px, py) <= StrokeEngine.NOISE_DP * thresholds.density) return
         if (isRepeat(list, cell)) {
             if (cell == current && visit < 0) visit = list.last().id
             return
@@ -961,10 +1064,11 @@ class WordStrokeEngine(
     private fun trackSpill(x: Float, y: Float, time: Long) {
         val out = outside(x, y)
         if (out <= 0f) {
-            if (away && awayDepth >= spillDistance && spillAllowed()) {
+            if (away && !awayLooped && awayDepth >= spillDistance && spillAllowed()) {
                 spillLetter(awayCell, awaySide)?.let { spill(awayCell, awaySide, it, time) }
             }
             away = false
+            awayLooped = false
             awayCell = -1
             awaySide = -1
             awayDepth = 0f
@@ -1044,6 +1148,232 @@ class WordStrokeEngine(
         return letter == '-' && last.count == 1 && !last.rested && (before.letter in VOWELS || before.letter == '-')
     }
 
+    // ------------------------------------------------------------------ W3: loops
+
+    /** Starts the loop tracking afresh at ([x], [y]): touch down, a closed loop. */
+    private fun restartLoop(time: Long, x: Float, y: Float) {
+        loopNodes.clear()
+        loopNodes.add(LoopNode(time, x, y, 0f, -1, 0f))
+        loopHasHeading = false
+        loopTurn = 0f
+        clearLoopCandidate()
+    }
+
+    private fun clearLoopCandidate() {
+        loopCell = -1
+        loopProgress = -1f
+        loopFrom = -1L
+    }
+
+    /** What the guide shows of the loop under way, for [move]'s change check (2 % steps). */
+    private fun loopShown(): Int = if (loopCell < 0) -1 else loopCell * 100 + (loopProgress * 50f).toInt()
+
+    /**
+     * W3: resamples the path every [Loop.STEP_DP] and sums its heading changes. A
+     * reversal (more than [Loop.MAX_STEP_DEG] in one step: the hairpin of a corner such
+     * as K → A → K) is no part of a loop, the sum starts over there.
+     */
+    private fun trackLoop(x: Float, y: Float, time: Long) {
+        if (plain) {
+            clearLoopCandidate()
+            return
+        }
+        if (loopNodes.isEmpty()) {
+            restartLoop(time, x, y)
+            return
+        }
+        val last = loopNodes.last()
+        val step = hypot(x - last.x, y - last.y)
+        if (step < Loop.STEP_DP * thresholds.density) return
+        val heading = TurnEngine.angleOf(x - last.x, y - last.y)
+        if (loopHasHeading) {
+            var d = heading - loopHeading
+            if (d > 180f) d -= 360f else if (d <= -180f) d += 360f
+            if (abs(d) > Loop.MAX_STEP_DEG) {
+                loopNodes.clear()
+                loopNodes.add(LoopNode(last.time, last.x, last.y, 0f, -1, 0f))
+                loopTurn = 0f
+            } else {
+                loopTurn += d
+            }
+        }
+        loopHeading = heading
+        loopHasHeading = true
+        loopNodes.add(LoopNode(time, x, y, loopTurn, loopCellAt((x + last.x) / 2f, (y + last.y) / 2f), step))
+        while (loopNodes.size > LOOP_MAX_NODES) loopNodes.removeAt(0)
+        evaluateLoop(time)
+    }
+
+    /**
+     * The cell a stretch of a loop at ([px], [py]) runs in: the cell holding it (grown by
+     * its exit margin); outside the 12 keys the cell next to it (no other cell is there:
+     * a loop in K or R drawn partly over the edge of the keys is still in K or R).
+     */
+    private fun loopCellAt(px: Float, py: Float): Int = if (outside(px, py) > 0f) nearestCell(px, py) else pivotCell(px, py)
+
+    /**
+     * Looks back from the finger for the shortest stretch of the path that turns
+     * [Loop.TURN_DEG] one way (clockwise or counterclockwise alike) within a box of
+     * [loopMaxSize]: a loop when [Loop.INSIDE_FRACTION] of its length is in one cell
+     * with an inward flick letter and the box is at least [Loop.MIN_SIZE_DP]. Short of
+     * the turn, the stretch turning the most is the guide's candidate.
+     */
+    private fun evaluateLoop(time: Long) {
+        clearLoopCandidate()
+        val n = loopNodes.size - 1
+        if (n < 2) return
+        val end = loopNodes[n]
+        var left = end.x
+        var right = end.x
+        var top = end.y
+        var bottom = end.y
+        val lengths = FloatArray(cells.size)
+        var total = 0f
+        var bestTurn = 0f
+        var bestFrom = -1
+        var bestCell = -1
+        var bestSize = 0f
+        for (j in n - 1 downTo 0) {
+            val p = loopNodes[j]
+            left = minOf(left, p.x)
+            right = maxOf(right, p.x)
+            top = minOf(top, p.y)
+            bottom = maxOf(bottom, p.y)
+            val size = maxOf(right - left, bottom - top)
+            if (size > loopMaxSize) break
+            val segment = loopNodes[j + 1]
+            total += segment.length
+            if (segment.cell >= 0) lengths[segment.cell] += segment.length
+            val turn = end.turn - segment.turn
+            if (abs(turn) > abs(bestTurn)) {
+                bestTurn = turn
+                bestFrom = j
+                bestSize = size
+                var c = 0
+                for (i in cells.indices) if (lengths[i] > lengths[c]) c = i
+                bestCell = if (lengths[c] >= Loop.INSIDE_FRACTION * total && loopSides[c] >= 0) c else -1
+            }
+            if (abs(bestTurn) >= loopTurnNeeded()) break
+        }
+        if (bestCell < 0 || bestSize < Loop.MIN_SIZE_DP * thresholds.density) return
+        // Before the finger has left the key it started on, only a loop on that key.
+        if (!leftOrigin && bestCell != origin) return
+        val progress = abs(bestTurn) / loopTurnNeeded()
+        if (progress >= 1f) {
+            closeLoop(bestCell, loopNodes[bestFrom].time, time)
+        } else if (progress >= Loop.SHOW_FRACTION) {
+            loopCell = bestCell
+            loopProgress = progress
+            loopClockwise = bestTurn < 0f
+            loopFrom = loopNodes[bestFrom].time
+        }
+    }
+
+    /**
+     * The letters as a loop in [cell] that began at [from] leaves them, and the loop's
+     * element ([id] when it is a new one). What was registered since [from] in the cells
+     * the loop ran over is dropped (its corners, a Y entered on the way, a spill out
+     * and back: the loop holds the corner registration back, after the fact), and the
+     * letters from before keep their state of then. Then the inward flick letter:
+     *  - after a loop's letter of the cell: one more of it ([Loop.REPEATS]: gg = っg);
+     *  - the first letter alone, on its key: in its place (K, loop = G; as the latch);
+     *  - after the cell's own letter registered before the loop began (a corner or a
+     *    rest there): in its place, with its count (k → g, rested kk → gg), as W2's
+     *    spill; but not on N, where n + m is ん + M (さんま = S → A → N, rest, loop);
+     *  - else a new letter (A → K, loop → O = "ago").
+     */
+    private fun loopResult(cell: Int, from: Long, id: Int): Pair<List<Element>, Element> {
+        val base = changes.firstOrNull { it.time > from }?.previousItems ?: list
+        val touched = BooleanArray(cells.size)
+        for (node in loopNodes) {
+            if (node.time < from) continue
+            for (i in cells.indices) if (inHold(i, node.x, node.y)) touched[i] = true
+        }
+        val ids = base.mapTo(HashSet()) { it.id }
+        val out = ArrayList(base)
+        for (e in list) if (e.id !in ids && !touched[e.cell]) out.add(e)
+        val side = loopSides[cell]
+        val letter = cells[cell].flicks[side] ?: cells[cell].letter
+        val last = out.last()
+        val e = when {
+            last.cell == cell && last.loop >= 0 -> if (Loop.REPEATS) last.with(count = last.count + 1) else last
+            out.size == 1 && cell == origin -> last.with(letter = letter, loop = side)
+            last.cell == cell && last.spill < 0 && last.loop < 0 && last.letter == cells[cell].letter && !cells[cell].isN ->
+                last.with(letter = letter, loop = side)
+            else -> Element(id, cell, letter, 1, false, loop = side)
+        }
+        if (e.id == last.id) out[out.size - 1] = e else out.add(e)
+        return out to e
+    }
+
+    /**
+     * A loop closed in [cell] (W3): the word takes [loopResult]. The finger still in
+     * the cell is on the loop's visit (a rest there counts the letter on: g, 250 ms: gg),
+     * the corners in the loop's box are ignored from now on, and the excursion out of the
+     * 12 keys the loop may have made spills nothing. One feedback.
+     */
+    private fun closeLoop(cell: Int, from: Long, time: Long) {
+        val (items, e) = loopResult(cell, from, nextId)
+        if (e.id == nextId) nextId++
+        var left = x
+        var right = x
+        var top = y
+        var bottom = y
+        for (node in loopNodes) {
+            if (node.time < from) continue
+            left = minOf(left, node.x)
+            right = maxOf(right, node.x)
+            top = minOf(top, node.y)
+            bottom = maxOf(bottom, node.y)
+        }
+        record(time)
+        list.clear()
+        list.addAll(items)
+        itemsVersion++
+        registrations++
+        loopClosedAt = time
+        if (!leftOrigin || (cell == origin && items.size == 1)) {
+            // The first letter looped on its key: as its latched flick (K → right = G).
+            latchedFlick = loopSides[cell]
+            leftOrigin = true
+        }
+        if (inHold(cell, x, y)) {
+            current = cell
+            visit = e.id
+            visitDwell = e.count
+        } else if (list.none { it.id == visit }) {
+            visit = if (current >= 0 && isRepeat(list, current)) list.last().id else -1
+            visitDwell = 0
+        }
+        resetRest(time)
+        restX = x
+        restY = y
+        segmentX = x
+        segmentY = y
+        pivotX = x
+        pivotY = y
+        hasHeading = false
+        if (yId >= 0 && list.none { it.id == yId }) yId = -1
+        if (away) awayLooped = true
+        loopBoxCell = cell
+        loopBoxLeft = left
+        loopBoxTop = top
+        loopBoxRight = right
+        loopBoxBottom = bottom
+        restartLoop(time, x, y)
+    }
+
+    /**
+     * The turn that closes the loop under way: [Loop.TURN_DEG], or [Loop.REPEAT_TURN_DEG]
+     * right after a loop while the finger is still at it (a loop drawn one and a half
+     * times round is one letter, twice round two).
+     */
+    private fun loopTurnNeeded(): Float = if (loopBoxCell >= 0) maxOf(Loop.TURN_DEG, Loop.REPEAT_TURN_DEG) else Loop.TURN_DEG
+
+    /** How far ([px], [py]) is outside the box of the last loop (0 inside). */
+    private fun loopBoxDistance(px: Float, py: Float): Float =
+        maxOf(loopBoxLeft - px, px - loopBoxRight, loopBoxTop - py, py - loopBoxBottom, 0f)
+
     /** The cell nearest to ([px], [py]) (the deepest inset). */
     private fun nearestCell(px: Float, py: Float): Int = cells.indices.maxByOrNull { cells[it].area.inset(px, py) } ?: -1
 
@@ -1089,6 +1419,8 @@ class WordStrokeEngine(
     /** As [StrokeEngine]: the state 40 ms before the release when the changes since were a slip off a cell. */
     private fun undoSlip(releaseTime: Long): Change? {
         val limit = releaseTime - StrokeEngine.RELEASE_IGNORE_MS
+        // A loop closed just before the release (K, loop, lift = "g") is meant (W3).
+        if (loopClosedAt > limit) return null
         val first = changes.firstOrNull { it.time > limit } ?: return null
         if (first.previousCurrent < 0) return null
         val then = recent.lastOrNull { it.time <= limit } ?: recent.first()
@@ -1150,5 +1482,53 @@ class WordStrokeEngine(
         private val COS_CORNER = cos(Math.toRadians(StrokeEngine.CORNER_DEG.toDouble())).toFloat()
 
         private const val HISTORY_MS = 200L
+
+        /** The loop tracking keeps this many resampled points (240 dp of path: more than any loop). */
+        private const val LOOP_MAX_NODES = 80
+    }
+
+    /**
+     * W3 (design §20): the loop in a cell, a prototype for the owner to try on the
+     * device. Every knob of it is here. A loop is a stretch of the path that turns
+     * [TURN_DEG] or more one way (clockwise or counterclockwise alike), fits in a box of
+     * [MAX_SIZE_FACTOR] × the cells' shorter side and is at least [MIN_SIZE_DP] across,
+     * with [INSIDE_FRACTION] or more of its length in one cell that has an inward flick
+     * letter (K → G, S → z, N → M, R → J).
+     */
+    object Loop {
+        /** The turn that closes a loop, in degrees (360 = a full circle). The main knob. */
+        const val TURN_DEG = 300f
+
+        /**
+         * The largest loop: this × the average of the cells' shorter sides (full width
+         * 51 dp → 46 dp, side dock 39 × 51 dp → 35 dp). Corners from cell to cell are a
+         * key apart (42 dp and more), so two hairpins (K → A → K → A) never fit.
+         */
+        const val MAX_SIZE_FACTOR = 0.9f
+
+        /** The smallest loop (dp across): a finger rolling while it rests is none. */
+        const val MIN_SIZE_DP = 8f
+
+        /** This much of the loop's length in its cell (a triangle of corners over 3 cells is no loop). */
+        const val INSIDE_FRACTION = 0.6f
+
+        /** The path is resampled every this many dp for the heading. */
+        const val STEP_DP = 3f
+
+        /** A heading change over this in one step is a reversal, no part of a loop (the turn is summed afresh). */
+        const val MAX_STEP_DEG = 135f
+
+        /** The guide shows the loop under way from this fraction of [TURN_DEG] (150°: past a right-angle corner). */
+        const val SHOW_FRACTION = 0.5f
+
+        /** A second loop in the same cell makes the letter twice (gg = っg); false: one loop is all. */
+        const val REPEATS = true
+
+        /**
+         * The turn of each further loop drawn on from one just closed (still at its box):
+         * a full circle, so the first loop's [TURN_DEG] (which the turn into the cell
+         * helps) drawn on to one and a half times round stays one letter.
+         */
+        const val REPEAT_TURN_DEG = 360f
     }
 }
