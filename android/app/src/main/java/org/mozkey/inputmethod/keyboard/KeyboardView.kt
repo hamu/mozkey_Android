@@ -395,6 +395,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                         label = when {
                             word.cancelPending -> CANCEL_MARK
                             word.spillReady -> RomajiComposer.compose(word.registeredRomajiBeforeSpill()) + spillLetters(word)
+                            // A loop under way (W3): what closing it puts in ("あG").
+                            word.loopCell >= 0 -> RomajiComposer.compose(word.registeredRomajiBeforeLoop()) + loopLetters(word)
                             else -> RomajiComposer.compose(word.romaji())
                         }
                     }
@@ -585,10 +587,16 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      *     filled once the finger is far enough out; on the trail a spilled letter is a
      *     point on the cell's edge with its label. Resting out there counts the letter
      *     (§19.7): the ring of 4. runs there, the bubble shows "P×2", the band "らPP".
+     *  7. a loop in a cell (W3, design §20): while it turns, an arc around the cell
+     *     filling up with the turn (closed = the letter), the letter on the cell's corner
+     *     and above the finger, the band "あG"; on the trail a looped letter is a ringed
+     *     dot with its label.
      */
     private fun drawWordGuide(canvas: Canvas, touch: ActiveTouch, word: WordStrokeEngine) {
         if (!word.leftOrigin || word.switchPending || word.plainDirection >= 0) {
             if (touch.placed.key.hasFlicks) drawFlickPreview(canvas, touch)
+            // A loop on the first key (K, loop = G) shows before the finger leaves it.
+            if (!word.leftOrigin) drawLoopGuide(canvas, word, touch.placed.rect.height())
             return
         }
         val keyHeight = touch.placed.rect.height()
@@ -614,6 +622,13 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             canvas.drawCircle(trailX(r, e), trailY(r, e), dp(4.5f), keyPaint)
             if (e.spill >= 0) {
                 placed.key.flicks.getOrNull(e.spill)?.let { drawCornerMark(canvas, r, Dir8.ofFlick(e.spill), flickLabel(it), true, keyHeight) }
+            }
+            if (e.loop >= 0) {
+                // W3: a ring around the dot and the letter on the cell's corner.
+                trailPaint.color = accent
+                trailPaint.strokeWidth = dp(2f)
+                canvas.drawCircle(r.centerX(), r.centerY(), dp(9f), trailPaint)
+                placed.key.flicks.getOrNull(e.loop)?.let { drawCornerMark(canvas, r, Dir8.NW, flickLabel(it), true, keyHeight) }
             }
             if (e.count > 1) drawCornerMark(canvas, r, Dir8.NE, "×${e.count}", true, keyHeight)
         }
@@ -674,8 +689,12 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             postInvalidateOnAnimation()
         }
 
-        // 5. Short results also above the finger (not while spilled out: the bubble of 6. is the result there).
-        if (!word.cancelPending && spillCell < 0 && result.length <= 2) {
+        // 7. A loop under way.
+        drawLoopGuide(canvas, word, keyHeight)
+
+        // 5. Short results also above the finger (not while spilled out: the bubble of 6.
+        // is the result there; nor while a loop turns: 7. shows its letter there).
+        if (!word.cancelPending && spillCell < 0 && word.loopCell < 0 && result.length <= 2) {
             labelPaint.textSize = keyHeight * 0.42f
             val w = maxOf(touch.placed.rect.width(), labelPaint.measureText(result) + dp(12f)).coerceAtMost(width.toFloat())
             val left = (word.x - w / 2f).coerceIn(0f, (width - w).coerceAtLeast(0f))
@@ -701,12 +720,20 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         canvas.drawRoundRect(guideCell, corner, corner, markOutlinePaint)
         val cancel = word.cancelPending
         val spill = if (word.spillReady) spillLetters(word) else ""
-        val fixed = if (cancel) "" else RomajiComposer.compose(if (spill.isNotEmpty()) word.registeredRomajiBeforeSpill() else word.registeredRomaji())
+        // A loop under way (W3): the letter closing it puts in ("あG").
+        val loop = if (spill.isEmpty() && word.loopCell >= 0) loopLetters(word) else ""
+        val fixed = when {
+            cancel -> ""
+            spill.isNotEmpty() -> RomajiComposer.compose(word.registeredRomajiBeforeSpill())
+            loop.isNotEmpty() -> RomajiComposer.compose(word.registeredRomajiBeforeLoop())
+            else -> RomajiComposer.compose(word.registeredRomaji())
+        }
         // Spilled far enough out (W2): the flick letter is what coming back adds.
         val text = when {
             cancel && spill.isNotEmpty() -> "$CANCEL_LABEL $SPILL_BACK_LABEL$spill"
             cancel -> CANCEL_LABEL
             spill.isNotEmpty() -> fixed + spill
+            loop.isNotEmpty() -> fixed + loop
             else -> result
         }
         val head = if (!cancel && text.startsWith(fixed)) fixed else ""
@@ -741,6 +768,45 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
     /** [spillLabel] as many times as the word has it out there (rested there, §19.7: "PP", "ーー"), at least once. */
     private fun spillLetters(word: WordStrokeEngine): String = spillLabel(word).repeat(word.spillCount.coerceAtLeast(1))
+
+    /** The label of the inward flick letter the loop under way puts in ("G", "z", "M", "J"), or "" (W3). */
+    private fun loopLabel(word: WordStrokeEngine): String =
+        arteKeys.getOrNull(word.loopCell)?.key?.flicks?.getOrNull(word.loopSide)?.let(::flickLabel) ?: ""
+
+    /** [loopLabel] as many times as closing the loop makes it (a second loop, a rested kk: "GG"). */
+    private fun loopLetters(word: WordStrokeEngine): String = loopLabel(word).repeat(word.loopCount.coerceAtLeast(1))
+
+    /**
+     * 7. of [drawWordGuide] (W3, design §20): while the finger turns in a cell with an
+     * inward flick letter, an arc around the cell filling up with the turn (in the
+     * direction it turns; the loop closes when it is full), the letter on the cell's
+     * corner and in a bubble above the finger ("G", "G×2" for a second loop).
+     */
+    private fun drawLoopGuide(canvas: Canvas, word: WordStrokeEngine, keyHeight: Float) {
+        val cell = word.loopCell
+        val placed = arteKeys.getOrNull(cell) ?: return
+        val label = loopLabel(word)
+        if (label.isEmpty()) return
+        val r = placed.rect
+        val progress = word.loopProgress.coerceIn(0f, 1f)
+        val radius = minOf(r.width(), r.height()) * 0.42f
+        ringRect.set(r.centerX() - radius, r.centerY() - radius, r.centerX() + radius, r.centerY() + radius)
+        trailPaint.color = (theme.accent and 0x00FFFFFF) or 0x55000000
+        trailPaint.strokeWidth = dp(3f)
+        canvas.drawCircle(r.centerX(), r.centerY(), radius, trailPaint)
+        trailPaint.color = theme.accent
+        trailPaint.strokeWidth = dp(4f)
+        canvas.drawArc(ringRect, -90f, (if (word.loopClockwise) 360f else -360f) * progress, false, trailPaint)
+        drawCornerMark(canvas, r, Dir8.NW, label, false, keyHeight)
+        val count = word.loopCount
+        val text = label + if (count > 1) "×$count" else ""
+        labelPaint.textSize = keyHeight * 0.42f
+        val w = maxOf(r.width(), labelPaint.measureText(text) + dp(12f)).coerceAtMost(width.toFloat())
+        val left = (word.x - w / 2f).coerceIn(0f, (width - w).coerceAtLeast(0f))
+        val top = (word.y - keyHeight * 1.5f).coerceAtLeast(-overflowTop)
+        guideCell.set(left, top, left + w, top + keyHeight)
+        drawTurnBubble(canvas, guideCell, text, false, keyHeight)
+    }
 
     /** A small round mark with [mark] in the middle of [r] (the アルテ target map). */
     private fun drawCenterMark(canvas: Canvas, r: RectF, mark: String, keyHeight: Float) {
