@@ -11,7 +11,7 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * アルテ word strokes (design §17, W1). Synthetic paths as in StrokeEngineTest: 1 px =
+ * アルテ word strokes (design §17, W1 and W2). Synthetic paths as in StrokeEngineTest: 1 px =
  * 1 dp, the default flick threshold (18 dp), the keys placed as KeyboardView.placeKeys
  * does (5 equal columns with the function keys left and right, 3 dp gaps), on the
  * full-width keyboard (keys about 70 × 54 dp) and the 60 % side dock (42 × 54 dp).
@@ -40,6 +40,12 @@ class WordStrokeEngineTest {
         fun index(label: String): Int = keys.indexOfFirst { it.label == label }.also { require(it >= 0) { label } }
         fun cell(label: String): StrokeEngine.Cell = cells[index(label)]
         override fun toString() = "${w.toInt()}×${h.toInt()}"
+
+        /** The edges of the 12 keys. */
+        val left get() = cells.minOf { it.area.left }
+        val top get() = cells.minOf { it.area.top }
+        val right get() = cells.maxOf { it.area.right }
+        val bottom get() = cells.maxOf { it.area.bottom }
     }
 
     /** A touch being drawn: straight lines in [step] px steps, 8 ms apart. */
@@ -71,6 +77,21 @@ class WordStrokeEngineTest {
         }
 
         fun by(dx: Float, dy: Float) = to(x + dx, y + dy)
+
+        /**
+         * Out of the 12 keys from the middle of [label] toward [side] (Key.LEFT..Key.DOWN),
+         * [depth] × the key width past their edge (W2: spilling out). Come back with [path].
+         */
+        fun out(label: String, side: Int, depth: Float = 0.4f): Word {
+            val c = grid.cell(label)
+            val d = depth * grid.w
+            return when (side) {
+                Key.LEFT -> to(grid.left - d, c.centerY)
+                Key.RIGHT -> to(grid.right + d, c.centerY)
+                Key.UP -> to(c.centerX, grid.top - d)
+                else -> to(c.centerX, grid.bottom + d)
+            }
+        }
 
         /** Through the middles of the cells [labels] (one letter each), in order. */
         fun path(labels: String): Word {
@@ -593,5 +614,241 @@ class WordStrokeEngineTest {
             assertEquals("$g", "kyouto", o.engine.romaji())
             assertEquals("$g", "kyout", o.engine.items.joinToString("") { it.letter.toString().repeat(it.count) })
         }
+    }
+
+    // ------------------------------------------------------------ spilling out and back (W2)
+
+    /**
+     * Every flick letter toward the outside of the 12 keys (design §17.3 B): out of the
+     * cell on that side and back puts it in, from 0.35 to 0.45 key widths out (the
+     * spill distance is 0.3 cell widths, the cancel 0.5).
+     */
+    @Test
+    fun spillingOutAndBackPutsInTheFlickLetter() {
+        // start, through, spilled from, side, then, result
+        val cases = listOf(
+            listOf("T", "AH", "H", Key.RIGHT, "ERU", "taberu"), // たべる: B
+            listOf("I", "T", "T", Key.RIGHT, "O", "ido"), // いど: D
+            listOf("A", "R", "R", Key.RIGHT, "A", "awa"), // あわ: W
+            listOf("S", "OK", "K", Key.UP, "A", "sofa"), // そふぁ: F
+            listOf("T", "H", "H", Key.UP, "A", "tpa"), // P
+            listOf("K", "O", "O", Key.RIGHT, "O", "ko-"), // こー: ー
+            listOf("K", "A", "A", Key.UP, "A", "kaxa"), // かぁ: X (the vowel A stays, then a new visit)
+            listOf("K", "A", "A", Key.LEFT, "A", "kca"), // c
+            listOf("S", "Y", "Y", Key.LEFT, "YA", "sla"), // L (Y crossed straight is dropped, then L)
+            listOf("N", "I", "I", Key.LEFT, "I", "nqi"), // Q
+            listOf("K", "EU", "U", Key.LEFT, "U", "kevu"), // v
+            listOf("O", "H", "H", Key.RIGHT, "U", "obu"), // the corner at H that led out is replaced by B
+        )
+        for (g in both) {
+            for (depth in listOf(0.35f, 0.4f, 0.45f)) {
+                for (c in cases) {
+                    val w = Word(g, c[0] as String).path(c[1] as String).out(c[2] as String, c[3] as Int, depth)
+                    assertEquals("$g $depth $c", c[5], w.path(c[4] as String).up())
+                }
+            }
+            val coffee = Word(g, "K").path("O").out("O", Key.RIGHT).path("HIO").out("O", Key.RIGHT).path("O").up()
+            assertEquals("$g", "ko-hi-", coffee)
+            assertEquals("$g", "こーひー", RomajiComposer.compose(coffee))
+        }
+    }
+
+    /** らっぱ: rested on H (hh), then up and back: pp (the count stays with the flick letter). */
+    @Test
+    fun aRestBeforeTheSpillDoublesTheFlickLetter() {
+        for (g in both) {
+            assertEquals("$g", "rappa", Word(g, "R").path("AH").rest(two).out("H", Key.UP).path("A").up())
+            assertEquals("$g", "らっぱ", RomajiComposer.compose(Word(g, "R").path("AH").rest(two).out("H", Key.UP).path("A").up()))
+        }
+    }
+
+    /** Back on the cell spilled from (or the same flick again): no letter of its own, no second b. */
+    @Test
+    fun backOnTheCellIsTheSameVisit() {
+        for (g in both) {
+            assertEquals("$g", "tabe", Word(g, "T").path("AH").out("H", Key.RIGHT).path("HE").up())
+            assertEquals("$g", "tabe", Word(g, "T").path("AH").out("H", Key.RIGHT).path("H").out("H", Key.RIGHT).path("E").up())
+            // Back in through another cell (T): the cell it left the keys from counts.
+            val h = g.cell("H")
+            val t = g.cell("T")
+            val viaT = Word(g, "T").path("AH").to(g.right + 0.4f * g.w, h.centerY).to(g.right + 0.4f * g.w, t.centerY)
+            assertEquals("$g", "tabe", viaT.path("E").up())
+        }
+    }
+
+    /**
+     * Out and back is a spill, lifted out there is the cancel (decision 4) or, short of
+     * the cancel distance, an overshoot that keeps the last letter (design §17.6).
+     */
+    @Test
+    fun spillCancelAndOvershootAreTold() {
+        for (g in both) {
+            // Far enough out and lifted there: cancelled, though coming back would spill.
+            val far = Word(g, "T").path("AH").out("H", Key.RIGHT, 0.7f)
+            assertTrue("$g", far.engine.spillReady)
+            assertTrue("$g", far.engine.cancelPending)
+            assertNull("$g", far.release().action)
+            // Past the spill distance, short of the cancel: lifted there, an overshoot (no b, H not sent).
+            val over = Word(g, "T").path("AH").out("H", Key.RIGHT, 0.4f)
+            assertTrue("$g", over.engine.spillReady)
+            assertFalse("$g", over.engine.cancelPending)
+            assertEquals("$g", "ta", over.up())
+            // A word ending in U, the finger running on out to the left: still kou, no v.
+            val kou = Word(g, "K").path("OU").out("U", Key.LEFT, 0.4f)
+            assertFalse("$g", kou.engine.cancelPending)
+            assertEquals("$g", "kou", kou.up())
+        }
+    }
+
+    /** Not as far as the spill distance (a corner overshooting the edge) and back: no flick letter. */
+    @Test
+    fun aShallowExcursionPutsNothingIn() {
+        for (g in both) {
+            val w = Word(g, "T").path("AH").out("H", Key.RIGHT, 0.2f)
+            assertEquals("$g", g.index("H"), w.engine.spillCell)
+            assertFalse("$g", w.engine.spillReady)
+            val before = w.engine.registrations
+            assertEquals("$g", "tae", w.path("E").up())
+            assertEquals("$g", before, w.engine.registrations)
+        }
+    }
+
+    /** The first letter's own flick out of the key and back is the latch (K → up = F), not F twice. */
+    @Test
+    fun theFirstLettersFlickIsNoSpill() {
+        for (g in both) {
+            assertEquals("$g", "fa", Word(g, "K").by(0f, -60f).path("A").up())
+            assertEquals("$g", "pa", Word(g, "H").by(0f, -70f).path("A").up())
+            assertEquals("$g", "wa", Word(g, "R").by(0.9f * g.w, 0f).path("A").up())
+        }
+    }
+
+    /** Below the keys there is no letter (the bottom row's flicks there are symbols); plain flicks never spill. */
+    @Test
+    fun noSpillBelowOrOnPlainFlicks() {
+        for (g in both) {
+            val below = Word(g, "K").path("E").out("E", Key.DOWN)
+            assertEquals("$g", -1, below.engine.spillCell)
+            assertEquals("$g", "ko", below.path("O").up())
+            val plain = Word(g, "U").by(4 * g.w, 0f)
+            assertEquals("$g", -1, plain.engine.spillCell)
+            assertEquals("$g", KeyAction.MozcChar('.'.code), plain.release().action)
+        }
+    }
+
+    /** The spill letters: the letter flicks facing the outside of the 12 keys, and O's ー; none inward (G z M J). */
+    @Test
+    fun theSpillLettersAreTheOuterFlicks() {
+        for (g in both) {
+            val found = HashMap<String, Char>()
+            for (i in g.cells.indices) {
+                for (side in Key.LEFT..Key.DOWN) {
+                    val c = g.cells[i]
+                    val w = Word(g, g.keys[i].label)
+                    // Leave the key for another cell first, so the spill is allowed.
+                    val other = g.cells.indices.first { it != i && g.cells[it].role == ArteRole.VOWEL }
+                    w.to(g.cells[other].centerX, g.cells[other].centerY).to(c.centerX, c.centerY)
+                    val d = 0.4f * g.w
+                    when (side) {
+                        Key.LEFT -> w.to(g.left - d, c.centerY)
+                        Key.RIGHT -> w.to(g.right + d, c.centerY)
+                        Key.UP -> w.to(c.centerX, g.top - d)
+                        else -> w.to(c.centerX, g.bottom + d)
+                    }
+                    if (w.engine.spillCell == i && w.engine.spillDirection == side) {
+                        val before = w.engine.items.size
+                        w.to(c.centerX, c.centerY)
+                        val last = w.engine.items.last()
+                        assertEquals("$g ${g.keys[i].label} $side", side, last.spill)
+                        assertTrue("$g", w.engine.items.size >= before)
+                        found["${g.keys[i].label}$side"] = last.letter
+                    }
+                }
+            }
+            val l = Key.LEFT
+            val u = Key.UP
+            val r = Key.RIGHT
+            assertEquals(
+                "$g",
+                mapOf(
+                    "A$l" to 'c', "A$u" to 'x', "K$u" to 'f', "H$u" to 'p', "H$r" to 'b', "Y$l" to 'l',
+                    "T$r" to 'd', "I$l" to 'q', "R$r" to 'w', "U$l" to 'v', "O$r" to '-',
+                ),
+                found,
+            )
+        }
+    }
+
+    /** One feedback for the letter; the guide's state while out (the cell, the side, ready) and after. */
+    @Test
+    fun spillGuideState() {
+        for (g in both) {
+            val w = Word(g, "T").path("AH")
+            assertEquals("$g", -1, w.engine.spillCell)
+            val before = w.engine.registrations
+            w.out("H", Key.RIGHT, 0.2f)
+            assertEquals("$g", g.index("H"), w.engine.spillCell)
+            assertEquals("$g", Key.RIGHT, w.engine.spillDirection)
+            assertFalse("$g", w.engine.spillReady)
+            w.out("H", Key.RIGHT, 0.4f)
+            assertTrue("$g", w.engine.spillReady)
+            assertEquals("$g", before, w.engine.registrations)
+            w.path("E")
+            assertEquals("$g", before + 1, w.engine.registrations)
+            assertEquals("$g", -1, w.engine.spillCell)
+            assertFalse("$g", w.engine.spillReady)
+            assertEquals("$g", "tabe", w.engine.romaji())
+            // The b is in the word (it ends the fixed part only once a vowel follows).
+            assertEquals("$g", "tab", w.engine.items.joinToString("") { it.letter.toString().repeat(it.count) })
+            // The syllable being made after the spill: ば び ぶ べ ぼ.
+            val b = Word(g, "T").path("AH").out("H", Key.RIGHT).by(-0.6f * g.w, 0f)
+            val map = b.engine.syllableMap().associate { g.keys[it.first].label to it.second }
+            assertEquals("$g", mapOf("A" to "ば", "I" to "び", "U" to "ぶ", "E" to "べ", "O" to "ぼ"), map)
+        }
+    }
+
+    /**
+     * Words with spills drawn off the middles (up to 20 % of the key), at 0.33–0.48 key
+     * widths out, coming back at a slant, on the full-width and docked keys. ひー on
+     * the docked keys: I → O → right often bends past 45° (O registered), the O on the
+     * way to ー is replaced.
+     */
+    @Test
+    fun spillWordsSurviveOffsets() {
+        val plans = mapOf(
+            "taberu" to listOf("T", "A", "H", "H>", "E", "R", "U"),
+            "ido" to listOf("I", "T", "T>", "O"),
+            "sofa" to listOf("S", "O", "K", "K^", "A"),
+            "ko-hi-" to listOf("K", "O", "O>", "H", "I", "O", "O>", "O"),
+            "obu" to listOf("O", "H", "H>", "U"),
+        )
+        val offsets = listOf(0f, 0.1f, -0.1f, 0.2f, -0.2f)
+        var checked = 0
+        for (g in both) {
+            for ((expected, plan) in plans) {
+                for ((n, off) in offsets.withIndex()) {
+                    for (depth in listOf(0.33f, 0.4f, 0.48f)) {
+                        for (slant in listOf(-0.25f, 0f, 0.25f)) {
+                            val w = Word(g, plan[0])
+                            for ((j, step) in plan.drop(1).withIndex()) {
+                                val c = g.cell(step.substring(0, 1))
+                                val d = depth * g.w
+                                when {
+                                    step.endsWith(">") -> w.to(g.right + d, c.centerY + slant * c.height)
+                                    step.endsWith("^") -> w.to(c.centerX + slant * c.width, g.top - d)
+                                    else -> {
+                                        val sign = if ((j + n) % 2 == 0) 1 else -1
+                                        w.to(c.centerX + sign * off * c.width, c.centerY - sign * off * c.height)
+                                    }
+                                }
+                            }
+                            assertEquals("$g $expected off $off depth $depth slant $slant", expected, w.up())
+                            checked++
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(2 * 5 * 5 * 3 * 3, checked)
     }
 }

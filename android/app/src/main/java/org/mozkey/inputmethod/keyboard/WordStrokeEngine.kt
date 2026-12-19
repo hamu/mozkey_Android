@@ -56,9 +56,22 @@ import kotlin.math.min
  *    (an overshoot). A long flick straight out of the key (K → up = F) is still the flick.
  *  - Going back to the key it started on cancels nothing (decision 6: ここ, かく).
  *  - S → K / S → up (the 10-key, Phase 3) works as before when nothing was registered.
+ *  - Spilling out and back (W2, design §17.3 B, decisions 8 / 9): the flicks of the
+ *    cells toward the outside of the 12 keys (H → right = B, T → D, R → W, O → ー,
+ *    K → up = F, H → P, A → left = c / up = X, Y → L, I → Q, U → v) are put in by
+ *    leaving the 12 keys from that cell on that side, going [SPILL_DISTANCE_FACTOR] ×
+ *    the cell width or more out, and coming back into the 12 keys (たべる = T → A → H,
+ *    out right and back, → E → R → U). The cell's own letter registered by a corner
+ *    just before is replaced (h → b, rested hh → bb) except on a vowel key (か → かぁ
+ *    = K → A, up and back, → A; こー), but for an O after a vowel on the way to ー (ひー). Back on the same cell no letter of its own is added
+ *    (the same visit: a rest there doubles the flick letter), except the vowel after
+ *    c X Q v. Lifted outside instead, the rules above stay: the cancel at
+ *    [CANCEL_DISTANCE_FACTOR], short of it the overshoot. Not for the first letter's
+ *    own flick out of the key (K → up = F is the latch) nor for the bottom row's
+ *    punctuation (no letter below the keys).
  *
- * Not in W1 (design §17.8): flick consonants in the middle of a word (W2 / W3), ー,
- * undoing the last stroke with ⌫ (W4).
+ * Not yet (design §17.8): G Z M in the middle of a word (W3, a loop in the cell: for
+ * now lift before them and latch), undoing the last stroke with ⌫ (W4).
  */
 class WordStrokeEngine(
     private val cells: List<StrokeEngine.Cell>,
@@ -66,10 +79,14 @@ class WordStrokeEngine(
     private val thresholds: StrokeEngine.Thresholds,
 ) {
 
-    /** One letter of the word: [cell] typed [count] times as [letter]. */
-    class Element(val id: Int, val cell: Int, val letter: Char, val count: Int, val rested: Boolean) {
-        fun with(count: Int = this.count, rested: Boolean = this.rested, letter: Char = this.letter) =
-            Element(id, cell, letter, count, rested)
+    /**
+     * One letter of the word: [cell] typed [count] times as [letter]. [spill] is the
+     * side (Key.LEFT..Key.DOWN) of a flick letter put in by spilling out of the 12 keys
+     * and back (W2), else -1.
+     */
+    class Element(val id: Int, val cell: Int, val letter: Char, val count: Int, val rested: Boolean, val spill: Int = -1) {
+        fun with(count: Int = this.count, rested: Boolean = this.rested, letter: Char = this.letter, spill: Int = this.spill) =
+            Element(id, cell, letter, count, rested, spill)
     }
 
     /** What a release enters; [action] is null when the stroke was cancelled (nothing is sent). */
@@ -93,6 +110,26 @@ class WordStrokeEngine(
     private val areaRight = cells.maxOf { it.area.right }
     private val areaBottom = cells.maxOf { it.area.bottom }
     private val cancelDistance = CANCEL_DISTANCE_FACTOR * cells.map { it.width }.average().toFloat()
+    private val spillDistance = SPILL_DISTANCE_FACTOR * cells.map { it.width }.average().toFloat()
+
+    /**
+     * The flick letter of each cell on each side (Key.LEFT..Key.DOWN) that faces the
+     * outside of the 12 keys (no cell there), or null: B D W ー on the right, c L Q v on
+     * the left, X F P above; nothing below (the bottom row's flicks there are symbols).
+     */
+    private val spills: List<List<Char?>> = cells.map { c ->
+        (Key.LEFT..Key.DOWN).map { side ->
+            val d = Dir8.ofFlick(side)
+            val tx = c.centerX + d.dx * c.width
+            val ty = c.centerY + d.dy * c.height
+            if (cells.any { it.area.inset(tx, ty) >= 0f }) {
+                null
+            } else {
+                c.flicks.getOrNull(side)
+                    ?: '-'.takeIf { (c.plain.getOrNull(side) as? KeyAction.MozcChar)?.code == '-'.code }
+            }
+        }
+    }
 
     /** The cell straight above the key (S → K), or -1; only for a key with an up switch. */
     private val above: Int = if (start.upSwitch == null) {
@@ -142,6 +179,15 @@ class WordStrokeEngine(
 
     /** The finger has been on a cell other than the key it started on. */
     private var visitedOther = false
+
+    // Spilling out of the 12 keys (W2): the cell the finger left them from, the side
+    // (at the deepest point so far) and how deep it went; the last point inside.
+    private var away = false
+    private var awayCell = -1
+    private var awaySide = -1
+    private var awayDepth = 0f
+    private var insideX = 0f
+    private var insideY = 0f
 
     private val list = ArrayList<Element>()
     private var nextId = 0
@@ -201,6 +247,21 @@ class WordStrokeEngine(
     val cancelPending: Boolean
         get() = !plain && cancelAt(x, y, list) && !switchPending
 
+    /**
+     * While the finger is outside the 12 keys: the cell it left them from, when the
+     * side it is out on has a flick letter that coming back would put in (W2), else -1.
+     */
+    val spillCell: Int
+        get() = if (away && spillAllowed() && spillLetter(awayCell, awaySide) != null) awayCell else -1
+
+    /** The side (Key.LEFT..Key.DOWN) of [spillCell], or -1. */
+    val spillDirection: Int
+        get() = if (spillCell >= 0) awaySide else -1
+
+    /** Coming back into the 12 keys now puts the flick letter of [spillCell] in (the finger went far enough out). */
+    val spillReady: Boolean
+        get() = spillCell >= 0 && awayDepth >= spillDistance
+
     /** The romaji a release now would send. */
     fun romaji(): String = when {
         inTapZone && !leftOrigin -> start.letter.toString()
@@ -222,7 +283,7 @@ class WordStrokeEngine(
         // Registered letters only: a consonant crossed on the way does not change the map.
         val items: List<Element> = list
         val raw = rawLetters(items)
-        val cluster = raw.takeLastWhile { it !in VOWELS }
+        val cluster = raw.takeLastWhile { it !in VOWELS && it != '-' }
         if (cluster.isEmpty()) return emptyList()
         val base = RomajiComposer.compose(raw.dropLast(cluster.length))
         val out = ArrayList<Pair<Int, String>>()
@@ -266,6 +327,8 @@ class WordStrokeEngine(
         segmentY = y
         pivotX = x
         pivotY = y
+        insideX = x
+        insideY = y
     }
 
     /** Returns true when the state shown by the guide changed. */
@@ -289,6 +352,7 @@ class WordStrokeEngine(
         if (!leftOrigin && !inHold(origin, x, y)) leftOrigin = true
         trackCorner(x, y, time)
         trackY(x, y, time)
+        trackSpill(x, y, time)
         updateCurrent(time)
         if (hypot(x - restX, y - restY) > StrokeEngine.REST_RADIUS_DP * thresholds.density) {
             resetRest(time)
@@ -347,7 +411,10 @@ class WordStrokeEngine(
             ((if (switchPending) 1L else 0L) shl 18) or
             ((plainDirection + 1).toLong() shl 19) or
             ((if (cancelPending) 1L else 0L) shl 22) or
-            (itemsVersion.toLong() shl 23)
+            ((if (spillReady) 1L else 0L) shl 23) or
+            ((spillDirection + 1).toLong() shl 24) or
+            ((spillCell + 1).toLong() shl 27) or
+            (itemsVersion.toLong() shl 32)
 
     private fun fourWay(dx: Float, dy: Float): Int = when {
         abs(dx) >= abs(dy) -> if (dx < 0) Key.LEFT else Key.RIGHT
@@ -526,10 +593,16 @@ class WordStrokeEngine(
         changes.add(Change(time, current, visit, list.toList()))
     }
 
-    /** The last letter is [cell] typed as its own letter (a repeat needs resting). */
+    /**
+     * The last letter is [cell] typed as its own letter (a repeat needs resting), or
+     * a flick letter spilled from [cell] (W2: back on the cell it is the same visit),
+     * but for a vowel key's c X Q v, which its vowel may follow (かぁ = "kaxa").
+     */
     private fun isRepeat(items: List<Element>, cell: Int): Boolean {
         val last = items.last()
-        return last.cell == cell && last.letter == cells[cell].letter
+        if (last.cell != cell) return false
+        if (last.letter == cells[cell].letter) return true
+        return last.spill >= 0 && !(cells[cell].role == ArteRole.VOWEL && last.letter in 'a'..'z')
     }
 
     private fun updateCurrent(time: Long) {
@@ -730,7 +803,7 @@ class WordStrokeEngine(
         var p = 1
         while (p < seq.size) {
             val e = seq[p]
-            if (cells[e.cell].role != ArteRole.Y) {
+            if (cells[e.cell].role != ArteRole.Y || e.letter != 'y') {
                 p++
                 continue
             }
@@ -743,10 +816,12 @@ class WordStrokeEngine(
             }
             if (keep) p++ else seq.removeAt(p)
         }
-        // Closing: no consonant other than N at the end (the first letter stays).
+        // Closing: no consonant other than N at the end (the first letter stays); by
+        // the letter, so a spilled flick consonant (b, c on A, l on Y …) goes as well.
         while (seq.size > 1) {
+            val letter = seq.last().letter
             val last = cells[seq.last().cell]
-            if (last.role == ArteRole.CONSONANT && !last.isN) {
+            if (letter !in VOWELS && letter != 'n' && letter != 'y' && letter != '-') {
                 seq.removeAt(seq.size - 1)
             } else if (last.isN && seq[seq.size - 2].letter !in VOWELS && seq[seq.size - 2].letter != 'n') {
                 // N right after another consonant is no ん ("kn").
@@ -767,6 +842,104 @@ class WordStrokeEngine(
             if (run % 2 == 1) out.append('n')
         }
         return out.toString()
+    }
+
+    /**
+     * W2: follows the finger out of the 12 keys and back. Out: the cell it left them
+     * from (nearest to the last point inside) and the side it is out on (at the deepest
+     * point). Back in after going [spillDistance] or more out: the flick letter of that
+     * cell on that side, if any ([spills]).
+     */
+    private fun trackSpill(x: Float, y: Float, time: Long) {
+        val out = outside(x, y)
+        if (out <= 0f) {
+            if (away && awayDepth >= spillDistance && spillAllowed()) {
+                spillLetter(awayCell, awaySide)?.let { spill(awayCell, awaySide, it, time) }
+            }
+            away = false
+            awayCell = -1
+            awaySide = -1
+            awayDepth = 0f
+            insideX = x
+            insideY = y
+            return
+        }
+        if (!away) {
+            away = true
+            awayCell = nearestCell(insideX, insideY)
+            awayDepth = 0f
+        }
+        if (out > awayDepth || awaySide < 0) {
+            awayDepth = maxOf(awayDepth, out)
+            awaySide = sideOf(x, y)
+        }
+    }
+
+    /** As [cancelAt]: only after the stroke went to another cell or registered a letter (not the first letter's own flick). */
+    private fun spillAllowed(): Boolean = !plain && leftOrigin && (visitedOther || list.size > 1)
+
+    private fun spillLetter(cell: Int, side: Int): Char? =
+        if (cell < 0 || side < 0) null else spills[cell][side]
+
+    /** The flick letter [letter] of [cell] on [side], put in on the way back into the 12 keys. */
+    private fun spill(cell: Int, side: Int, letter: Char, time: Long) {
+        val last = list.last()
+        // The same flick again: as a corner in the cell just registered (rest to repeat).
+        if (last.cell == cell && last.spill == side) return
+        record(time)
+        val e: Element
+        if (wayOut(last, cell, letter)) {
+            // The corner that led out (U → H, then right) registered H: it was the way to B.
+            e = last.with(letter = letter, spill = side)
+            list[list.size - 1] = e
+            if (yId == e.id) yId = -1
+        } else {
+            e = Element(nextId++, cell, letter, 1, false, side)
+            list.add(e)
+        }
+        itemsVersion++
+        registrations++
+        if (current == cell) {
+            if (isRepeat(list, cell)) {
+                // Still the same visit: no letter of its own, a rest doubles the flick letter.
+                visit = e.id
+                visitDwell = e.count
+            } else {
+                // c X Q v on a vowel key: the vowel is a new visit (かぁ).
+                current = -1
+                visit = -1
+                visitDwell = 0
+            }
+            resetRest(time)
+            restX = x
+            restY = y
+        }
+    }
+
+    /**
+     * Whether [last], the cell's own letter, was only the way out to the flick letter
+     * [letter] of [cell] (then replaced by it): a consonant or Y registered by the
+     * corner that led out (h → b; rested hh → bb). On a vowel key the vowel stays
+     * (か → かぁ = "kaxa"; こー = "ko-"), except an O just after another vowel, a corner
+     * on the way to ー (ひー = H → I → O → right: on narrow keys I → O → right bends about
+     * 45°, so O is often registered).
+     */
+    private fun wayOut(last: Element, cell: Int, letter: Char): Boolean {
+        if (last.cell != cell || last.spill >= 0 || last.letter != cells[cell].letter) return false
+        if (cells[cell].role != ArteRole.VOWEL) return true
+        val before = list.getOrNull(list.size - 2) ?: return false
+        return letter == '-' && last.count == 1 && !last.rested && (before.letter in VOWELS || before.letter == '-')
+    }
+
+    /** The cell nearest to ([px], [py]) (the deepest inset). */
+    private fun nearestCell(px: Float, py: Float): Int = cells.indices.maxByOrNull { cells[it].area.inset(px, py) } ?: -1
+
+    /** The side of the 12 keys ([Key.LEFT]..[Key.DOWN]) ([px], [py]) is farthest out on. */
+    private fun sideOf(px: Float, py: Float): Int {
+        val distances = floatArrayOf(areaLeft - px, areaTop - py, px - areaRight, py - areaBottom)
+        var best = Key.LEFT
+        for (side in Key.LEFT..Key.DOWN) if (distances[side] > distances[best]) best = side
+        return best
     }
 
     /** Released here with [items], nothing is sent: far enough outside the 12 keys after a real stroke. */
@@ -852,6 +1025,14 @@ class WordStrokeEngine(
 
         /** Released this many cell widths (about half a function key) outside the 12 keys: cancelled. */
         const val CANCEL_DISTANCE_FACTOR = 0.5f
+
+        /**
+         * Out of the 12 keys this many cell widths (into the function column / over the
+         * candidate bar) and back: the flick letter of the cell on that side (W2). Less
+         * than [CANCEL_DISTANCE_FACTOR], so the cancel is always past a spill; a shallower
+         * excursion (a corner overshooting the edge) puts nothing in.
+         */
+        const val SPILL_DISTANCE_FACTOR = 0.3f
 
         private val COS_CORNER = cos(Math.toRadians(StrokeEngine.CORNER_DEG.toDouble())).toFloat()
 
