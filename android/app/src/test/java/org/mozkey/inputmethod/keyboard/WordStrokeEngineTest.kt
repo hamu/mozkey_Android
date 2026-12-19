@@ -344,8 +344,16 @@ class WordStrokeEngineTest {
             assertEquals("$g", listOf(250L, 750L, 1000L, 1250L, 1500L), buzzes)
             // The 1st u is fixed quietly at 150 ms (kyu: the release cell showed it already).
             assertEquals("$g", listOf(150L, 250L, 750L, 1000L, 1250L, 1500L), letters)
-            // Lifted just before the 3rd count: two letters (released at once, up(0)).
-            assertEquals("$g", "kyuu", Word(g, "K").path("YU").rest(WordStrokeEngine.dwellUntil(3) - 20).up(0))
+            // Lifted just before the 3rd count: two letters (released at once, up(0)). The
+            // view's timer ticks the engine at each deadline, so the 1st and 2nd are made at
+            // 150 / 250 ms, not in one tick at the release (a change within RELEASE_IGNORE_MS
+            // of the release is undone as a slip: that would leave "kyu").
+            Word(g, "K").path("YU").let { v ->
+                val s = v.stop()
+                v.restUntil(s + WordStrokeEngine.dwellUntil(1))
+                v.restUntil(s + WordStrokeEngine.dwellUntil(2))
+                assertEquals("$g", "kyuu", v.restUntil(s + WordStrokeEngine.dwellUntil(3) - 20).up(0))
+            }
             assertEquals("$g", "kyuuu", Word(g, "K").path("YU").rest(three).up())
             assertEquals("$g", "kyuuuu", Word(g, "K").path("YU").rest(WordStrokeEngine.dwellUntil(4) + 20).up())
         }
