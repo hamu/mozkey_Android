@@ -7,7 +7,8 @@ package org.mozkey.inputmethod.keyboard
  * こんにちは).
  *
  * [TABLE] holds every row of src/data/preedit/qwerty_mobile-hiragana.tsv whose romaji
- * consists of the letters アルテ can send (a–z without the punctuation rows), with
+ * consists of the letters アルテ can send in a word (a–z, and "-" = ー since W2: O's
+ * flick spilled out of the 12 keys; without the punctuation rows), with
  * its kana and the letters left pending ("kk" → っ, pending "k"). RomajiComposerTest
  * checks that it equals the tsv.
  *
@@ -59,6 +60,7 @@ object RomajiComposer {
         wyi ゐ | xyu ゅ | lyu ゅ | yu ゆ | wye ゑ | xyo ょ | lyo ょ | yo よ
         ra ら | ri り | ru る | re れ | ro ろ | xwa ゎ | lwa ゎ | wa わ
         wi うぃ | we うぇ | wo を | wha うぁ | whi うぃ | whu う | whe うぇ | who うぉ
+        - ー | z- 〜
     """.trimIndent()
 
     /** Romaji → (kana, letters left pending). */

@@ -21,7 +21,8 @@ class RomajiComposerTest {
     /** Every row of the tsv made of the letters アルテ sends is in the table, unchanged, and nothing else. */
     @Test
     fun tableEqualsTheMozcRows() {
-        val letters = "aiueoksthnmyrwgzdbpfjcqlxv".toSet()
+        // "-" (ー): O's flick spilled out of the 12 keys in a word (W2).
+        val letters = "aiueoksthnmyrwgzdbpfjcqlxv-".toSet()
         val expected = mozcRows()
             .filter { row -> row[0].all { it in letters } }
             .associate { it[0] to (it[1] to it.getOrElse(2) { "" }) }
@@ -52,6 +53,9 @@ class RomajiComposerTest {
             "tta" to "った",
             "wwa" to "っわ",
             "xtu" to "っ",
+            // ー (W2: O → right spilled out and back).
+            "ko-hi-" to "こーひー",
+            "ra-men" to "らーめn",
             // Pending letters at the end are shown as they are.
             "k" to "k",
             "ky" to "ky",
