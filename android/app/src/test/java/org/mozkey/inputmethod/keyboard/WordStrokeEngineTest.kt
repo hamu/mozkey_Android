@@ -91,6 +91,15 @@ class WordStrokeEngineTest {
             return this
         }
 
+        /** Rests until [t]. */
+        fun restUntil(t: Long): Word = rest(t - time)
+
+        /**
+         * When the finger stopped, for a fresh rest (nothing counted yet on this visit):
+         * the rest may have begun a step or two before the path's end (within 4 dp).
+         */
+        fun stop(): Long = engine.nextDeadline()!! - WordStrokeEngine.WORD_STOP_MS
+
         fun release(afterMs: Long = 100): WordStrokeEngine.Result = engine.release(time + afterMs)
         fun up(afterMs: Long = 100): String = release(afterMs).romaji
     }
@@ -99,7 +108,7 @@ class WordStrokeEngineTest {
     private val docked = Grid(42f, 54f)
     private val both = listOf(standard, docked)
 
-    /** Just past one / two / three rest counts (250, 500, 1000 ms and a little). */
+    /** Just past one / two / three rest counts (150, 250, 750 ms and a little). */
     private val one = WordStrokeEngine.dwellUntil(1) + 20
     private val two = WordStrokeEngine.dwellUntil(2) + 20
     private val three = WordStrokeEngine.dwellUntil(3) + 20
@@ -228,6 +237,37 @@ class WordStrokeEngineTest {
         assertEquals("kena", Word(docked, "K").path("EN").rest(one).path("SA").up())
     }
 
+    /**
+     * A straight-line N (§18.7): fixed WORD_STOP_MS (150 ms) after the stop, quietly
+     * (it was the release cell already); the 2nd still at 250 ms and the 3rd at 750 ms,
+     * as on a corner.
+     */
+    @Test
+    fun aStraightLineCellCountsFromTheStop() {
+        // Moved on before the stop was sure: crossed, no letter. (Moving on, the rest
+        // ends after 3 steps of 2 dp, 24 ms: so 40 ms short of the deadline.)
+        Word(standard, "K").path("EN").let { w ->
+            assertEquals("kesa", w.restUntil(w.stop() + WordStrokeEngine.WORD_STOP_MS - 40).path("SA").up())
+        }
+        Word(standard, "K").path("EN").let { w ->
+            val stop = w.stop()
+            val before = w.engine.registrations
+            w.restUntil(stop + WordStrokeEngine.WORD_STOP_MS)
+            assertEquals("the 1st is fixed without feedback", before, w.engine.registrations)
+            assertEquals("N is in the word now (ん at the end)", "kenn", w.engine.registeredRomaji())
+            w.restUntil(stop + 250)
+            assertEquals("the 2nd: feedback", before + 1, w.engine.registrations)
+            w.restUntil(stop + 740)
+            assertEquals(before + 1, w.engine.registrations)
+            w.restUntil(stop + 750)
+            assertEquals("the 3rd: feedback", before + 2, w.engine.registrations)
+            assertEquals("kennnsa", w.path("SA").up())
+        }
+        Word(standard, "K").path("EN").let { w ->
+            assertEquals("kennsa", w.restUntil(w.stop() + 260).path("SA").up())
+        }
+    }
+
     @Test
     fun restingBeforeMovingDoesNotDoubleTheFirstLetter() {
         for (g in both) assertEquals("$g", "ka", Word(g, "K").rest(600).path("A").up())
@@ -236,40 +276,74 @@ class WordStrokeEngineTest {
     @Test
     fun everyRestCountGivesFeedback() {
         val w = Word(standard, "K").path("YU")
+        val stop = w.stop()
         val before = w.engine.registrations
-        w.rest(one)
-        assertEquals("the first count registers U", before + 1, w.engine.registrations)
-        w.rest(WordStrokeEngine.dwellInterval(2))
-        assertEquals("the second count makes it uu", before + 2, w.engine.registrations)
+        w.restUntil(stop + WordStrokeEngine.dwellUntil(1))
+        assertEquals("the 1st (U, the release cell) is quiet", before, w.engine.registrations)
+        assertEquals("kyu", w.engine.registeredRomaji())
+        w.restUntil(stop + WordStrokeEngine.dwellUntil(2))
+        assertEquals("the second count makes it uu", before + 1, w.engine.registrations)
         assertTrue(w.engine.restProgress(w.time) in 0f..1f)
-        w.rest(WordStrokeEngine.dwellInterval(3))
-        assertEquals("the third count makes it uuu", before + 3, w.engine.registrations)
+        w.restUntil(stop + WordStrokeEngine.dwellUntil(3))
+        assertEquals("the third count makes it uuu", before + 2, w.engine.registrations)
     }
 
-    /** The rest intervals: 250, 250, then 500 before the 3rd letter, then 250 again (§18.7). */
+    /**
+     * The rest schedule (§18.7): the 1st letter is there on arrival (fixed at 150 ms),
+     * then 250 to the 2nd, 500 more to the 3rd, then 250 again.
+     */
     @Test
     fun restIntervals() {
-        assertEquals(listOf(250L, 250L, 500L, 250L, 250L, 250L), (1..6).map { WordStrokeEngine.dwellInterval(it) })
-        assertEquals(listOf(250L, 500L, 1000L, 1250L, 1500L), (1..5).map { WordStrokeEngine.dwellUntil(it) })
+        assertEquals(150L, WordStrokeEngine.WORD_STOP_MS)
+        assertEquals(listOf(0L, 250L, 500L, 250L, 250L, 250L), (1..6).map { WordStrokeEngine.dwellInterval(it) })
+        assertEquals(listOf(150L, 250L, 750L, 1000L, 1250L), (1..5).map { WordStrokeEngine.dwellUntil(it) })
+        // The stop is sure before the 2nd is due: it never delays it.
+        assertTrue(WordStrokeEngine.WORD_STOP_MS < WordStrokeEngine.dwellInterval(2))
     }
 
-    /** きゅう: after uu the finger has 500 ms to lift before a third u. */
+    /** The owner's こんにちは (2026-12-19): K-O-N, 250 ms, N, 500 ms, N-I-T-I-H-A. */
+    @Test
+    fun konnichihaAsTheOwnerPicturesIt() {
+        // Moving on, the rest ends after 3 steps (24 ms): the times below stay 40 ms clear.
+        fun konnichiha(g: Grid, afterStop: Long): String {
+            val w = Word(g, "K").path("ON")
+            return w.restUntil(w.stop() + afterStop).path("ITIHA").up()
+        }
+        for (g in both) {
+            assertEquals("$g", "konitiha", konnichiha(g, 210)) // こにちは
+            assertEquals("$g", "konnitiha", konnichiha(g, 290)) // 250 ms: the 2nd N (こんいちは)
+            assertEquals("$g", "konnitiha", konnichiha(g, 710))
+            assertEquals("$g", "konnnitiha", konnichiha(g, 760)) // 750 ms: the 3rd N
+            assertEquals("$g", "こんにちは", RomajiComposer.compose(konnichiha(g, 760)))
+            assertEquals("$g", "konnnitiha", konnichiha(g, 960))
+            assertEquals("$g", "konnnnitiha", konnichiha(g, 1010)) // 1000 ms: the 4th (meant)
+        }
+    }
+
+    /** きゅう: 2nd u 250 ms after the stop, then 500 ms to lift before a third u. */
     @Test
     fun theThirdLetterWaitsLonger() {
         for (g in both) {
             val w = Word(g, "K").path("YU")
-            // The rest may have begun a step or two before the path's end (within 4 dp).
-            val stop = w.engine.nextDeadline()!! - 250
-            val counts = ArrayList<Long>()
+            val stop = w.stop()
+            val buzzes = ArrayList<Long>()
+            val letters = ArrayList<Long>()
             var seen = w.engine.registrations
+            var word = w.engine.registeredRomaji()
             repeat(1600) {
                 w.rest(1)
                 if (w.engine.registrations != seen) {
                     seen = w.engine.registrations
-                    counts.add(w.time - stop)
+                    buzzes.add(w.time - stop)
+                }
+                if (w.engine.registeredRomaji() != word) {
+                    word = w.engine.registeredRomaji()
+                    letters.add(w.time - stop)
                 }
             }
-            assertEquals("$g", listOf(250L, 500L, 1000L, 1250L, 1500L), counts)
+            assertEquals("$g", listOf(250L, 750L, 1000L, 1250L, 1500L), buzzes)
+            // The 1st u is fixed quietly at 150 ms (kyu: the release cell showed it already).
+            assertEquals("$g", listOf(150L, 250L, 750L, 1000L, 1250L, 1500L), letters)
             // Lifted just before the 3rd count: two letters (released at once, up(0)).
             assertEquals("$g", "kyuu", Word(g, "K").path("YU").rest(WordStrokeEngine.dwellUntil(3) - 20).up(0))
             assertEquals("$g", "kyuuu", Word(g, "K").path("YU").rest(three).up())
@@ -277,35 +351,49 @@ class WordStrokeEngineTest {
         }
     }
 
-    /** The guide's ring and the view's timer follow the intervals (a full ring = one count). */
+    /** The guide's ring and the view's timer follow the schedule (a full ring = one more letter). */
     @Test
     fun ringAndDeadlineFollowTheIntervals() {
         val w = Word(standard, "K").path("YU")
-        val stop = w.engine.nextDeadline()!! - 250
+        val stop = w.stop()
         assertTrue(stop <= w.time)
+        // The timer wakes for the quiet 1st at 150 ms; the ring runs from the stop to the 2nd.
+        assertEquals(stop + 150, w.engine.nextDeadline())
         assertEquals(0.5f, w.engine.restProgress(stop + 125), 0.001f)
-        w.rest(250)
-        assertEquals(stop + 500, w.engine.nextDeadline())
-        assertEquals(0.5f, w.engine.restProgress(stop + 375), 0.001f)
-        w.rest(250)
+        w.restUntil(stop + 150)
+        assertEquals(stop + 250, w.engine.nextDeadline())
+        assertEquals(0.6f, w.engine.restProgress(stop + 150), 0.001f)
+        w.restUntil(stop + 250)
         // Toward the 3rd letter: 500 ms, so half way at 250 ms.
+        assertEquals(stop + 750, w.engine.nextDeadline())
+        assertEquals(0.5f, w.engine.restProgress(stop + 500), 0.001f)
+        assertEquals(0.98f, w.engine.restProgress(stop + 740), 0.001f)
+        w.restUntil(stop + 750)
         assertEquals(stop + 1000, w.engine.nextDeadline())
-        assertEquals(0.5f, w.engine.restProgress(stop + 750), 0.001f)
-        assertEquals(0.98f, w.engine.restProgress(stop + 990), 0.001f)
-        w.rest(500)
-        assertEquals(stop + 1250, w.engine.nextDeadline())
-        assertEquals(0.5f, w.engine.restProgress(stop + 1125), 0.001f)
+        assertEquals(0.5f, w.engine.restProgress(stop + 875), 0.001f)
     }
 
     /** A finger that drifts and stops again goes on from the visit's count: the 3rd still waits 500 ms. */
     @Test
     fun aNewRestGoesOnFromTheVisitsCount() {
+        // One jump of 10 dp: past REST_RADIUS_DP (4 dp) from wherever the rest was
+        // anchored (within 4 dp of the path's end), so the new rest starts now; still on U.
+        fun Word.drift() = to(x + 10f, y, step = 10f)
         val w = Word(standard, "K").path("YU").rest(two)
-        w.by(6f, 0f) // past REST_RADIUS_DP (4 dp), still on U
+        w.drift()
         val stop = w.time
         assertEquals(stop + 500, w.engine.nextDeadline())
+        assertEquals(0.5f, w.engine.restProgress(stop + 250), 0.001f)
         assertEquals("kyuu", Word(standard, "K").path("YU").rest(two).by(6f, 0f).rest(480).up(0))
         assertEquals("kyuuu", Word(standard, "K").path("YU").rest(two).by(6f, 0f).rest(520).up())
+        // Drifted after the 1st was fixed: the 2nd 250 ms after the new stop.
+        val d = Word(standard, "K").path("YU").rest(one)
+        d.drift()
+        assertEquals(d.time + 250, d.engine.nextDeadline())
+        // Drifted before anything was fixed: a fresh rest (150 / 250 ms).
+        val e = Word(standard, "K").path("YU").rest(100)
+        e.drift()
+        assertEquals(e.time + 150, e.engine.nextDeadline())
     }
 
     // ------------------------------------------------------------ N and the end

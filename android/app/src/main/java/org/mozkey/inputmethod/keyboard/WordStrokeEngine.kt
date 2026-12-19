@@ -33,9 +33,12 @@ import kotlin.math.min
  *    when no A / U / O follows it, or after Q (no "qy" rows); as the last letter it
  *    stays only right after the first consonant (K → Y = "ky", as in the syllable mode).
  *  - Resting (decision 2): while the finger stays within [StrokeEngine.REST_RADIUS_DP]
- *    in a cell, each interval of [dwellInterval] (250, 250, 500, 250 … ms) adds one
- *    to that cell's count. The count of a visit is max(automatic, rested): automatic
- *    is 1 for a corner or the release cell. The 3rd count waits longer (§18.7).
+ *    in a cell, the cell counts. The 1st letter is there on arrival (the cell under
+ *    the finger is the release cell); it is fixed [WORD_STOP_MS] after the stop (so a
+ *    cell on a straight line stays a letter), then 250 ms after the stop makes 2, 500
+ *    more makes 3, and every 250 more one more ([dwellUntil], §18.7: the 3rd waits).
+ *    The count of a visit is max(automatic, rested): automatic is 1 for a corner or
+ *    the release cell.
  *    きゅう = K → Y → U, rest on U until 2; がっこう = G … K (rest: 2) → O → U; けんさ =
  *    rest on N on the straight line E → N → S. Not on the first visit of the key the
  *    stroke started on (a finger that rests before moving should not double it).
@@ -238,12 +241,15 @@ class WordStrokeEngine(
 
     /**
      * How far the current rest is toward the next count (0..1), or -1 when resting
-     * does not count here (for the guide's ring).
+     * does not count here (for the guide's ring). The 1st letter is there on arrival,
+     * so a fresh rest's ring runs from the stop to the 2nd (the quiet fixing of the 1st
+     * at [WORD_STOP_MS] is no turn of the ring): one full ring = one more letter.
      */
     fun restProgress(time: Long): Float {
         if (!countsRest()) return -1f
-        val elapsed = time - restSince - restDeadline(restCounted)
-        return (elapsed.toFloat() / dwellInterval(visitDwell + 1)).coerceIn(0f, 1f)
+        val from = restSum(restCounted)
+        val to = restSum(restCounted + if (visitDwell == 0) 2 else 1)
+        return ((time - restSince - from).toFloat() / (to - from)).coerceIn(0f, 1f)
     }
 
     fun down(x: Float, y: Float, time: Long) {
@@ -471,18 +477,26 @@ class WordStrokeEngine(
     }
 
     /**
-     * From [restSince] to the [k]-th count of the current rest. The rest started at
-     * visit count [visitDwell] − [restCounted] (a finger that drifted and stopped again
-     * goes on from the visit's count), so each step takes the interval of the count it makes.
+     * From [restSince] to the [k]-th count of the current rest, by the schedule: the
+     * rest started at visit count [visitDwell] − [restCounted] (a finger that drifted
+     * and stopped again goes on from the visit's count), so each step takes the
+     * interval of the count it makes; the 1st takes none (there on arrival).
      */
-    private fun restDeadline(k: Int): Long {
+    private fun restSum(k: Int): Long {
         val base = visitDwell - restCounted
         var t = 0L
         for (j in 1..k) t += dwellInterval(base + j)
         return t
     }
 
-    /** One more rest count on the current visit. The finger stopped: the next segment starts here. */
+    /** When the [k]-th count of the current rest is made: [restSum], but not before the stop is sure. */
+    private fun restDeadline(k: Int): Long = maxOf(restSum(k), WORD_STOP_MS)
+
+    /**
+     * One more rest count on the current visit. The finger stopped: the next segment
+     * starts here. Feedback (registrations) only from the 2nd count on: the 1st was
+     * there on arrival (the release cell), fixing it changes nothing the finger feels.
+     */
     private fun rest(time: Long) {
         segmentX = x
         segmentY = y
@@ -504,7 +518,7 @@ class WordStrokeEngine(
             list.add(e)
             visit = e.id
             itemsVersion++
-            registrations++
+            if (visitDwell > 1) registrations++
         }
     }
 
@@ -812,20 +826,29 @@ class WordStrokeEngine(
         private const val Y_VOWELS = "auo"
 
         /**
-         * The rest intervals of one visit (design §17.2.3, §18.7): [i] is the time before
-         * the visit's count becomes i + 1; the last value repeats. The 2nd letter comes
-         * as quickly as the 1st (がっこう, きゅう), the 3rd waits longer (three of the same
-         * letter are rare: time to lift or move on), and from the 4th on it is quick
-         * again (meant). Owner's request of 2026-12-19; tune here.
+         * The rest intervals of one visit (design §17.2.3, §18.7), counted from the stop
+         * with the 1st letter already there (the owner's picture of 2026-12-19: こんにちは
+         * = K-O-N, 250 ms, N, 500 ms, N-I …): [i] is the time before the visit's
+         * count becomes i + 2; the last value repeats. The 2nd letter comes quickly
+         * (がっこう, きゅう), the 3rd waits longer (three of the same letter are rare:
+         * time to lift or move on), from the 4th on it is quick again (meant). Tune here.
          */
-        private val WORD_DWELL_INTERVALS_MS = longArrayOf(250L, 250L, 500L, 250L)
+        private val WORD_DWELL_INTERVALS_MS = longArrayOf(250L, 500L, 250L)
 
-        /** The rest time before a visit's count becomes [count] (1, 2, …). */
+        /**
+         * A finger within [StrokeEngine.REST_RADIUS_DP] this long has stopped (not just
+         * passing slowly): the 1st count is fixed then, so a cell on a straight line
+         * (けんさ: E → N → S) stays a letter. Below the 2nd interval, so it never delays
+         * the 2nd count.
+         */
+        const val WORD_STOP_MS = 150L
+
+        /** The rest time before a visit's count becomes [count] (1, 2, …); 0 for the 1st (there on arrival). */
         fun dwellInterval(count: Int): Long =
-            WORD_DWELL_INTERVALS_MS[(count - 1).coerceIn(0, WORD_DWELL_INTERVALS_MS.size - 1)]
+            if (count <= 1) 0L else WORD_DWELL_INTERVALS_MS[(count - 2).coerceAtMost(WORD_DWELL_INTERVALS_MS.size - 1)]
 
-        /** The rest time from stopping in a cell until its count is [count]. */
-        fun dwellUntil(count: Int): Long = (1..count).sumOf { dwellInterval(it) }
+        /** The rest time from stopping in a cell until its count is [count] (1: [WORD_STOP_MS], 2: 250, 3: 750, 4: 1000 …). */
+        fun dwellUntil(count: Int): Long = maxOf((1..count).sumOf { dwellInterval(it) }, WORD_STOP_MS)
 
         /** Released this many cell widths (about half a function key) outside the 12 keys: cancelled. */
         const val CANCEL_DISTANCE_FACTOR = 0.5f
