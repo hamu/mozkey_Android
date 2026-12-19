@@ -1510,7 +1510,7 @@ class WordStrokeEngine(
         const val MIN_SIZE_DP = 8f
 
         /** This much of the loop's length in its cell (a triangle of corners over 3 cells is no loop). */
-        const val INSIDE_FRACTION = 0.6f
+        const val INSIDE_FRACTION = 0.7f
 
         /** The path is resampled every this many dp for the heading. */
         const val STEP_DP = 3f
