@@ -33,8 +33,9 @@ import kotlin.math.min
  *    when no A / U / O follows it, or after Q (no "qy" rows); as the last letter it
  *    stays only right after the first consonant (K → Y = "ky", as in the syllable mode).
  *  - Resting (decision 2): while the finger stays within [StrokeEngine.REST_RADIUS_DP]
- *    in a cell, every [WORD_DWELL_MS] adds one to that cell's count. The count of a
- *    visit is max(automatic, rested): automatic is 1 for a corner or the release cell.
+ *    in a cell, each interval of [dwellInterval] (250, 250, 500, 250 … ms) adds one
+ *    to that cell's count. The count of a visit is max(automatic, rested): automatic
+ *    is 1 for a corner or the release cell. The 3rd count waits longer (§18.7).
  *    きゅう = K → Y → U, rest on U until 2; がっこう = G … K (rest: 2) → O → U; けんさ =
  *    rest on N on the straight line E → N → S. Not on the first visit of the key the
  *    stroke started on (a finger that rests before moving should not double it).
@@ -241,8 +242,8 @@ class WordStrokeEngine(
      */
     fun restProgress(time: Long): Float {
         if (!countsRest()) return -1f
-        val elapsed = time - restSince - restCounted * WORD_DWELL_MS
-        return (elapsed.toFloat() / WORD_DWELL_MS).coerceIn(0f, 1f)
+        val elapsed = time - restSince - restDeadline(restCounted)
+        return (elapsed.toFloat() / dwellInterval(visitDwell + 1)).coerceIn(0f, 1f)
     }
 
     fun down(x: Float, y: Float, time: Long) {
@@ -307,7 +308,7 @@ class WordStrokeEngine(
         if (latchedFlick >= 0 && inTapZone && !leftOrigin) {
             add(maxOf(restSince, tapZoneSince) + StrokeEngine.UNLATCH_DWELL_MS)
         }
-        if (countsRest()) add(restSince + (restCounted + 1) * WORD_DWELL_MS)
+        if (countsRest()) add(restSince + restDeadline(restCounted + 1))
         return deadline
     }
 
@@ -461,13 +462,24 @@ class WordStrokeEngine(
             setHead()
         }
         if (countsRest()) {
-            val n = ((time - restSince) / WORD_DWELL_MS).toInt()
-            while (restCounted < n) {
+            while (time - restSince >= restDeadline(restCounted + 1)) {
                 restCounted++
                 visitDwell++
                 rest(time)
             }
         }
+    }
+
+    /**
+     * From [restSince] to the [k]-th count of the current rest. The rest started at
+     * visit count [visitDwell] − [restCounted] (a finger that drifted and stopped again
+     * goes on from the visit's count), so each step takes the interval of the count it makes.
+     */
+    private fun restDeadline(k: Int): Long {
+        val base = visitDwell - restCounted
+        var t = 0L
+        for (j in 1..k) t += dwellInterval(base + j)
+        return t
     }
 
     /** One more rest count on the current visit. The finger stopped: the next segment starts here. */
@@ -799,8 +811,21 @@ class WordStrokeEngine(
         private const val VOWELS = "aiueo"
         private const val Y_VOWELS = "auo"
 
-        /** Resting this long in a cell adds one to its count (design §17.2.3 WORD_DWELL_MS). */
-        const val WORD_DWELL_MS = 250L
+        /**
+         * The rest intervals of one visit (design §17.2.3, §18.7): [i] is the time before
+         * the visit's count becomes i + 1; the last value repeats. The 2nd letter comes
+         * as quickly as the 1st (がっこう, きゅう), the 3rd waits longer (three of the same
+         * letter are rare: time to lift or move on), and from the 4th on it is quick
+         * again (meant). Owner's request of 2026-12-19; tune here.
+         */
+        private val WORD_DWELL_INTERVALS_MS = longArrayOf(250L, 250L, 500L, 250L)
+
+        /** The rest time before a visit's count becomes [count] (1, 2, …). */
+        fun dwellInterval(count: Int): Long =
+            WORD_DWELL_INTERVALS_MS[(count - 1).coerceIn(0, WORD_DWELL_INTERVALS_MS.size - 1)]
+
+        /** The rest time from stopping in a cell until its count is [count]. */
+        fun dwellUntil(count: Int): Long = (1..count).sumOf { dwellInterval(it) }
 
         /** Released this many cell widths (about half a function key) outside the 12 keys: cancelled. */
         const val CANCEL_DISTANCE_FACTOR = 0.5f
