@@ -1085,6 +1085,13 @@ class WordStrokeEngineTest {
      * The loop closes at Loop.TURN_DEG (300°: about 0.85 of a circle entered on its
      * tangent); drawn on, each further full circle is one more letter (gg = っg), so
      * one and a half times round is still one letter.
+     *
+     * Three quarters round is short of a loop, checked where the circle ends: the turn
+     * on leaving it counts as well (as the turn into the cell does), and leaving
+     * counterclockwise toward O turns on the same way (about 45°, past 300° in all),
+     * so only clockwise (where leaving is a reversal) goes on to "ako". The test circle
+     * turns in exact 20° steps, so 300° and 360° fall on a step: the closing must not
+     * hang on the Float rounding of the sum (Loop.TURN_SLACK_DEG).
      */
     @Test
     fun aSecondLoopMakesTwo() {
@@ -1093,7 +1100,13 @@ class WordStrokeEngineTest {
         for (g in both) {
             for (cw in listOf(true, false)) {
                 val m = "$g clockwise $cw"
-                assertEquals(m, "ako", Word(g, "A").loopIn("K", turns = 0.75f, clockwise = cw).path("O").up())
+                val short = Word(g, "A").loopIn("K", turns = 0.75f, clockwise = cw)
+                assertEquals(m, "", loopLetters(short))
+                assertEquals(m, g.index("K"), short.engine.loopCell)
+                assertTrue(m, short.engine.loopProgress < 1f)
+                if (cw) assertEquals(m, "ako", short.path("O").up())
+                assertEquals(m, "g", loopLetters(Word(g, "A").loopIn("K", turns = 1.5f, clockwise = cw)))
+                assertEquals(m, "gg", loopLetters(Word(g, "A").loopIn("K", turns = 2f, clockwise = cw)))
                 assertEquals(m, "ago", Word(g, "A").loopIn("K", turns = 0.9f, clockwise = cw).path("O").up())
                 assertEquals(m, "ago", Word(g, "A").loopIn("K", turns = 1.25f, clockwise = cw).path("O").up())
                 assertEquals(m, "ago", Word(g, "A").loopIn("K", turns = 1.5f, clockwise = cw).path("O").up())

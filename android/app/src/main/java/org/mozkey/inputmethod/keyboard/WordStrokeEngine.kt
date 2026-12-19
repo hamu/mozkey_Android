@@ -1253,13 +1253,13 @@ class WordStrokeEngine(
                 for (i in cells.indices) if (lengths[i] > lengths[c]) c = i
                 bestCell = if (lengths[c] >= Loop.INSIDE_FRACTION * total && loopSides[c] >= 0) c else -1
             }
-            if (abs(bestTurn) >= loopTurnNeeded()) break
+            if (closesLoop(bestTurn)) break
         }
         if (bestCell < 0 || bestSize < Loop.MIN_SIZE_DP * thresholds.density) return
         // Before the finger has left the key it started on, only a loop on that key.
         if (!leftOrigin && bestCell != origin) return
         val progress = abs(bestTurn) / loopTurnNeeded()
-        if (progress >= 1f) {
+        if (closesLoop(bestTurn)) {
             closeLoop(bestCell, loopNodes[bestFrom].time, time)
         } else if (progress >= Loop.SHOW_FRACTION) {
             loopCell = bestCell
@@ -1369,6 +1369,13 @@ class WordStrokeEngine(
      * times round is one letter, twice round two).
      */
     private fun loopTurnNeeded(): Float = if (loopBoxCell >= 0) maxOf(Loop.TURN_DEG, Loop.REPEAT_TURN_DEG) else Loop.TURN_DEG
+
+    /**
+     * Whether a stretch turning [turn] closes the loop under way: [loopTurnNeeded], less
+     * [Loop.TURN_SLACK_DEG] for the Float sum of its heading changes (a path that turns
+     * exactly 360° may sum to 359.9999°).
+     */
+    private fun closesLoop(turn: Float): Boolean = abs(turn) + Loop.TURN_SLACK_DEG >= loopTurnNeeded()
 
     /** How far ([px], [py]) is outside the box of the last loop (0 inside). */
     private fun loopBoxDistance(px: Float, py: Float): Float =
@@ -1530,5 +1537,13 @@ class WordStrokeEngine(
          * helps) drawn on to one and a half times round stays one letter.
          */
         const val REPEAT_TURN_DEG = 360f
+
+        /**
+         * The slack on [TURN_DEG] and [REPEAT_TURN_DEG] for the Float rounding of the
+         * summed turn (degrees): each heading change is rounded, so a path that turns
+         * exactly the threshold sums to a hair over or under it, and which side would
+         * decide the loop. Far below what a finger can draw.
+         */
+        const val TURN_SLACK_DEG = 0.01f
     }
 }
