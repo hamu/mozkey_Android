@@ -7,6 +7,13 @@ enum class FunctionKey {
 
     /** アルテ: the S up flick (S → K) switches to the 10-key digits (design §6.5, Phase 3). */
     MODE_ARTE_NUMBER,
+
+    /**
+     * アルテ: the ⌫ flick to the left (design §22, W4) erases the rest of the last
+     * stroke (the ⌫ itself already went on touch-down). Fired by [KeyboardView], never
+     * placed on a key.
+     */
+    ERASE_STROKE,
     SHIFT, SYMBOL_PAGE, SWITCH_IME, NONE,
 }
 

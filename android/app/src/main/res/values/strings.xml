@@ -23,11 +23,11 @@
     <string name="settings_kana_layout_qwerty">QWERTY</string>
     <string name="settings_kana_layout_arte">アルテ</string>
     <string name="settings_arte_stroke">アルテのなぞり入力</string>
-    <string name="settings_arte_stroke_note">音節: 1 回のなぞりで 1 音節（K→Y→O→U で「きょう」）。単語: 単語をまるごと一筆書き（K→Y→O→U→T→O で「きょうと」）。曲がった所のキーが入り、まっすぐ通過したキーは入りません。止まって待つと文字が増え、外へはみ出して戻るとフリックの文字、キーの中で小さく円を描くと G・z・M・J が入ります。詳しくは下の「なぞり入力（単語）の使い方」を見てください。大きく外で離すと取り消しです。かな配列がアルテのときのみ有効です。</string>
+    <string name="settings_arte_stroke_note">音節: 1 回のなぞりで 1 音節（K→Y→O→U で「きょう」）。単語: 単語をまるごと一筆書き（K→Y→O→U→T→O で「きょうと」）。曲がった所のキーが入り、まっすぐ通過したキーは入りません。止まって待つと文字が増え、外へはみ出して戻るとフリックの文字、キーの中で小さく円を描くと G・z・M・J が入ります。詳しくは下の「なぞり入力（単語）の使い方」を見てください。大きく外で離すと取り消し、書いた直後に ⌫ を左へはらうとなぞり 1 回分をまるごと消します。かな配列がアルテのときのみ有効です。</string>
     <string name="settings_arte_stroke_syllable">音節</string>
     <string name="settings_arte_stroke_word">単語</string>
     <string name="settings_arte_help">なぞり入力（単語）の使い方</string>
-    <string name="settings_arte_help_note">曲がる・止まる・はみ出す・円を描く・取り消しを、動く図で説明します</string>
+    <string name="settings_arte_help_note">曲がる・止まる・はみ出す・円を描く・取り消し・⌫ でまるごと消すを、動く図で説明します</string>
 
     <string name="arte_help_title">なぞり入力（単語）の使い方</string>
     <string name="arte_help_subtitle">アルテ配列で、1 つの単語を指を離さずに書く方法</string>
@@ -56,6 +56,10 @@
     <string name="arte_help_cancel_title">5. 大きく外で離すと取り消し</string>
     <string name="arte_help_cancel_text">書いている途中でやめたいときは、12 キーの外まで大きく指を出して、そこで離します。その単語は何も入りません。少しはみ出しただけで離したときは、取り消しにはならず最後のキーまで入ります。</string>
     <string name="arte_help_cancel_example">こう… と書いてから、左の外まで出して離す＝取り消し。</string>
+
+    <string name="arte_help_erase_title">6. ⌫ を左へはらうと、なぞり 1 回分をまるごと消す</string>
+    <string name="arte_help_erase_text">書いた直後に ⌫ を押したまま左へはらって離すと、直前のなぞりで入れた分がまるごと消えます。もう一度はらうと、その前のなぞりも消えます。⌫ を押した瞬間に 1 文字消え、はらうと残りが消えます。押している間は ⌫ の上に消える文字が出て、はらうと「…をまるごと消す」に変わります。\n\n消えるのは変換前の入力中の文字だけで、確定した文字は消えません。なぞったあとに別のキーを打った・変換した・カーソルを動かしたときは、普通の ⌫（1 文字ずつ）になります。⌫ をはらわずに離す・押し続けるのは今までどおりです。音節モードのなぞりにも使えます。</string>
+    <string name="arte_help_erase_example">きょうと・いきたい と 2 回なぞったあと、⌫ を 2 回はらう＝いきたい、きょうと の順に消える。</string>
 
     <string name="arte_help_modes_title">音節モードとの違い・設定</string>
     <string name="arte_help_modes_text">音節モードは 1 回のなぞりで 1 音節（K→Y→O→U で「きょう」）、単語モードは指を離すまで 1 つの単語を続けて書けます（K→Y→O→U→T→O で「きょうと」）。\n\n使うには、設定の「入力」で「かな配列」を「アルテ」に、「アルテのなぞり入力」を「単語」にします。なぞっている間の線や組み立て中の文字の表示は、「フリック中に上下左右の文字を表示する」がオンのときに出ます。</string>

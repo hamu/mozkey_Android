@@ -11,6 +11,7 @@ import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import org.mozkey.inputmethod.engine.StrokeEraseState
 import kotlin.math.abs
 import kotlin.math.sign
 
@@ -40,6 +41,12 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
         /** Returns true when the long press was handled and the key must not fire on release. */
         fun onLongPress(action: KeyAction): Boolean
+
+        /**
+         * What an アルテ stroke entered (a word stroke, or a syllable stroke that left its
+         * key): sent like [onKey], but remembered so a ⌫ flick can erase it whole (design §22).
+         */
+        fun onStroke(action: KeyAction) = onKey(action)
     }
 
     var listener: Listener? = null
@@ -94,6 +101,13 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      * [StrokeEngine], untouched. A touch in progress keeps the engine it started with.
      */
     var arteWordStroke = false
+
+    /**
+     * What a ⌫ flick to the left would erase whole (the last stroke, "きょうと"), or null
+     * when there is nothing to erase that way (design §22, set by the service after every
+     * output). Read when ⌫ is pressed: only then does ⌫ follow a flick and show its guide.
+     */
+    var strokeEraseText: String? = null
 
     /** Space above / below this view that the flick guide may draw into, in pixels. */
     var overflowTop = 0f
@@ -183,12 +197,29 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
         /** [WordStrokeEngine.spillReady] as last shown (one tap of feedback when it turns on). */
         var spillShown = false
+
+        /** ⌫ pressed while [strokeEraseText] was set: what a flick to the left erases (design §22). */
+        var eraseText: String? = null
+
+        /** The finger on ⌫ has started to the left: the erase guide shows (not on a plain tap). */
+        var eraseHint = false
+
+        /** The ⌫ flick is recognized: releasing erases the stroke (the repeat is stopped). */
+        var eraseArmed = false
+
+        /** The key repeat has started: a ⌫ flick is no longer followed. */
+        var repeating = false
     }
 
     private val repeatRunnable = object : Runnable {
         override fun run() {
             val touch = active ?: return
             if (!touch.placed.key.repeatable) return
+            if (!touch.repeating) {
+                touch.repeating = true
+                // Held down: the erase guide gives way to the repeat.
+                if (touch.eraseText != null) invalidate()
+            }
             fire(touch.placed.key.action)
             timer.postDelayed(this, REPEAT_INTERVAL_MS)
         }
@@ -424,6 +455,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 key.flicks.getOrNull(touch.direction)?.let { label = flickLabel(it) }
             }
             if (trimHere) label = TurnTables.TRIM_OUTPUT
+            // Without the guide, ⌫ flicked shows what goes ("×きょうと").
+            if (pressed && !guide && touch.eraseArmed) touch.eraseText?.let { label = CANCEL_MARK + it }
 
             labelPaint.color = if (accented) theme.onAccent else theme.text
             val base = rect.height() * if (key.functional || label.length > 1) 0.30f else 0.42f
@@ -449,11 +482,37 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 else -> drawFlickPreview(canvas, touch)
             }
         }
+        if (guide && touch != null) drawEraseGuide(canvas, touch)
         // Trim flick guide: a "っ" bubble over the character key under the finger.
         if (guide && trimKey != null) {
             val rect = trimKey.rect
             drawTurnBubble(canvas, rect, TurnTables.TRIM_OUTPUT, true, rect.height())
         }
+    }
+
+    /**
+     * ⌫ flick guide (design §22): once the finger on ⌫ (with a stroke to erase, before
+     * the repeat starts) has started to the left, a bubble above ⌫ reaching left,
+     * "← まるごと きょうと"; once the flick is recognized it turns to the accent color,
+     * "きょうと をまるごと消す". Above the key row so the finger moving left does not hide
+     * it; not on a plain tap, so quick taps do not flash it.
+     */
+    private fun drawEraseGuide(canvas: Canvas, touch: ActiveTouch) {
+        val text = touch.eraseText ?: return
+        val armed = touch.eraseArmed
+        if (!armed && (touch.repeating || !touch.eraseHint)) return
+        val label = if (armed) "$text$ERASE_ARMED_SUFFIX" else "$ERASE_HINT_PREFIX$text"
+        val r = touch.placed.rect
+        val keyHeight = r.height()
+        labelPaint.textSize = keyHeight * 0.42f
+        val w = (labelPaint.measureText(label) + dp(16f))
+            .coerceAtLeast(r.width() * 1.5f)
+            .coerceAtMost(r.right - padding)
+        val room = r.top - gap + overflowTop
+        val h = keyHeight.coerceAtMost(room).coerceAtLeast(keyHeight * 0.45f)
+        val bottom = r.top - gap
+        previewRect.set(r.right - w, bottom - h, r.right, bottom)
+        drawTurnBubble(canvas, previewRect, label, armed, keyHeight)
     }
 
     /** The character key under an armed trim flick, or null. */
@@ -1201,6 +1260,11 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 if (trimAvailable && item.key.functional && !item.key.repeatable) {
                     touch.trim = newTrimTracker(touch.downX, touch.downY)
                 }
+                // ⌫ with a stroke to erase (design §22): it still fires on touch-down as
+                // always; a flick to the left before the repeat starts erases the rest.
+                if ((item.key.action as? KeyAction.Function)?.key == FunctionKey.BACKSPACE) {
+                    touch.eraseText = strokeEraseText
+                }
                 active = touch
                 if (hapticEnabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (item.key.repeatable) {
@@ -1236,6 +1300,10 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                     moveStroke(event, index, touch, stroke)
                     return true
                 }
+                if (touch.eraseText != null) {
+                    moveErase(event, index, touch)
+                    return true
+                }
                 if (!touch.placed.key.hasFlicks) return true
                 val turn = touch.turn
                 if (turn != null) {
@@ -1264,6 +1332,29 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             MotionEvent.ACTION_CANCEL -> cancelTouch()
         }
         return true
+    }
+
+    /**
+     * ⌫ held with a stroke to erase (design §22). A flick to the left (the plain flick
+     * distance, more sideways than up or down) before the repeat starts arms the erase
+     * and stops the repeat for this touch; coming back disarms it (the ⌫ of the
+     * touch-down stays, as a tap). Once the repeat runs, movements are ignored.
+     */
+    private fun moveErase(event: MotionEvent, index: Int, touch: ActiveTouch) {
+        if (touch.repeating && !touch.eraseArmed) return
+        val dx = event.getX(index) - touch.downX
+        val dy = event.getY(index) - touch.downY
+        val armed = StrokeEraseState.isEraseFlick(dx, dy, flickThreshold)
+        val hint = armed || StrokeEraseState.isEraseFlick(dx, dy, flickThreshold * StrokeEraseState.HINT_FRACTION)
+        if (armed == touch.eraseArmed && hint == touch.eraseHint) return
+        val newlyArmed = armed && !touch.eraseArmed
+        touch.eraseArmed = armed
+        touch.eraseHint = hint
+        if (newlyArmed) {
+            timer.removeCallbacks(repeatRunnable)
+            if (hapticEnabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        invalidate()
     }
 
     private fun turnThresholds(keyHeight: Float) = TurnEngine.Thresholds(
@@ -1398,6 +1489,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         timer.removeCallbacks(repeatRunnable)
         timer.removeCallbacks(longPressRunnable)
         timer.removeCallbacks(strokeTick)
+        // ⌫ flicked to the left (design §22): the rest of the last stroke goes too.
+        if (fire && touch.eraseArmed) fire(KeyAction.Function(FunctionKey.ERASE_STROKE))
         if (fire && !touch.consumed) {
             val turn = touch.turn
             val stroke = touch.stroke
@@ -1407,9 +1500,11 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 fire(trimAction)
             } else if (word != null) {
                 // Null = cancelled outside the 12 keys: nothing is sent (design §17.6).
-                word.release(releaseTime).action?.let(::fire)
+                val result = word.release(releaseTime)
+                result.action?.let { fireStroke(it, result.romaji, word.leftOrigin) }
             } else if (stroke != null) {
-                fire(stroke.release(releaseTime).action)
+                val result = stroke.release(releaseTime)
+                fireStroke(result.action, result.romaji, stroke.leftOrigin)
             } else if (turn != null) {
                 fire(turn.release(releaseTime).action)
             } else {
@@ -1426,6 +1521,17 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
     private fun fire(action: KeyAction) {
         listener?.onKey(action)
+    }
+
+    /**
+     * The release of an アルテ stroke touch. Letters entered by a real stroke (the finger
+     * left its key, or several letters such as a loop on the first key) go through
+     * [Listener.onStroke], so a ⌫ flick can erase them whole (design §22); a tap, a
+     * plain flick (symbols, a latched consonant alone) and the 10-key switch as before.
+     */
+    private fun fireStroke(action: KeyAction, romaji: String, leftOrigin: Boolean) {
+        val letters = action is KeyAction.MozcChar || action is KeyAction.MozcSequence
+        if (letters && (leftOrigin || romaji.length > 1)) listener?.onStroke(action) else fire(action)
     }
 
     override fun onDetachedFromWindow() {
@@ -1446,6 +1552,10 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         /** The word band while a release would cancel the stroke, and the key label without the guide. */
         private const val CANCEL_LABEL = "× 取り消し"
         private const val CANCEL_MARK = "×"
+
+        /** The ⌫ flick guide (design §22): "← まるごと きょうと" while held, "きょうと をまるごと消す" once flicked. */
+        private const val ERASE_HINT_PREFIX = "← まるごと "
+        private const val ERASE_ARMED_SUFFIX = " をまるごと消す"
 
         /** After "× 取り消し" while a spilled flick letter is ready: coming back puts it in ("戻ると B"). */
         private const val SPILL_BACK_LABEL = "戻ると "

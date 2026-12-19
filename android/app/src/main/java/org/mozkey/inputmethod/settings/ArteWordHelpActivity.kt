@@ -48,6 +48,18 @@ class ArteWordHelpActivity : Activity() {
             R.string.arte_help_cancel_title, R.string.arte_help_cancel_text,
             ArteWordDemo.CANCEL to R.string.arte_help_cancel_example,
         )
+        // 6. The ⌫ flick (design §22): its own animation (the text field and ⌫, not the 12 keys).
+        content.addView(ui.sectionTitle(getString(R.string.arte_help_erase_title)))
+        content.addView(
+            ui.card(
+                ui.block(note(R.string.arte_help_erase_text)),
+                ui.block(
+                    ArteEraseDemoView(this, ArteEraseDemo.KYOUTO_IKITAI, ui),
+                    ui.label(getString(R.string.arte_help_erase_example), 13f, ui.secondary)
+                        .apply { setPadding(0, ui.dp(6f), 0, 0) },
+                ),
+            )
+        )
 
         content.addView(ui.sectionTitle(getString(R.string.arte_help_modes_title)))
         content.addView(ui.card(ui.block(note(R.string.arte_help_modes_text))))

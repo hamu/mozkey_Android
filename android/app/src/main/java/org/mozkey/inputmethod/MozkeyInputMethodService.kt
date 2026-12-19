@@ -33,6 +33,7 @@ import org.mozkey.inputmethod.engine.Diagnostics
 import org.mozkey.inputmethod.engine.MozcEngine
 import org.mozkey.inputmethod.engine.MozcMessages
 import org.mozkey.inputmethod.engine.PhraseHistory
+import org.mozkey.inputmethod.engine.StrokeEraseState
 import org.mozkey.inputmethod.keyboard.CandidateBarView
 import org.mozkey.inputmethod.keyboard.CandidatePacking
 import org.mozkey.inputmethod.keyboard.CursorExpectation
@@ -143,6 +144,9 @@ class MozkeyInputMethodService :
 
     /** True while the candidate bar starts with the undo chip. */
     private var undoChipShown = false
+
+    /** The アルテ strokes a ⌫ flick can erase whole (design §22). */
+    private val strokeErase = StrokeEraseState()
 
     private val isKanaMode: Boolean
         get() = mode.isKana
@@ -492,6 +496,12 @@ class MozkeyInputMethodService :
         }
     }
 
+    /** An アルテ stroke: sent as usual, remembered for the ⌫ flick (design §22). */
+    override fun onStroke(action: KeyAction) {
+        strokeErase.stroke { onKey(action) }
+        updateStrokeErase()
+    }
+
     override fun onLongPress(action: KeyAction): Boolean {
         if (action is KeyAction.Function && action.key == FunctionKey.SWITCH_IME) {
             getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
@@ -505,6 +515,8 @@ class MozkeyInputMethodService :
         when (key) {
             FunctionKey.BACKSPACE ->
                 if (isKanaMode && engine.isReady) {
+                    // Fires on touch-down: a ⌫ flick that follows erases the rest of the stroke.
+                    strokeErase.beforeBackspace()
                     sendMozcKey(MozcMessages.specialKey(MozcKeyEvent.SpecialKey.BACKSPACE))
                 } else {
                     dropCommitUndo()
@@ -558,6 +570,10 @@ class MozkeyInputMethodService :
                     ShiftState.LOCKED -> ShiftState.OFF
                 }
                 updateKeyboard()
+            }
+            FunctionKey.ERASE_STROKE -> {
+                sendStrokeErase(strokeErase.requestErase())
+                updateStrokeErase()
             }
             FunctionKey.SWITCH_IME ->
                 if (!switchToNextInputMethod(false)) {
@@ -675,7 +691,11 @@ class MozkeyInputMethodService :
         showLatinVariants()
     }
 
-    private fun sendMozcKey(key: MozcKeyEvent, isCharacter: Boolean = false) {
+    /**
+     * [applyUnconsumed] false: a special key Mozc does not consume is dropped instead of
+     * being applied to the editor (the ⌫ flick's BACKSPACEs must never reach committed text).
+     */
+    private fun sendMozcKey(key: MozcKeyEvent, isCharacter: Boolean = false, applyUnconsumed: Boolean = true) {
         if (!engine.isReady) return
         cancelPendingCallback()
         if (isCharacter && !hasComposition && inFlight == 0) {
@@ -683,13 +703,26 @@ class MozkeyInputMethodService :
         }
         val sentEpoch = epoch
         inFlight++
+        strokeErase.onSent(key = true)
         Diagnostics.keysSent.incrementAndGet()
         engine.sendKey(key, compositionContext) { output ->
             if (sentEpoch != epoch) return@sendKey
             inFlight--
             render(output)
-            if (!output.consumed && key.hasSpecialKey()) handleUnconsumed(key.specialKey)
+            if (!output.consumed && key.hasSpecialKey() && applyUnconsumed) handleUnconsumed(key.specialKey)
         }
+    }
+
+    /** The rest of a stroke erased by a ⌫ flick: [count] BACKSPACEs, within the composition only. */
+    private fun sendStrokeErase(count: Int) {
+        repeat(count) {
+            sendMozcKey(MozcMessages.specialKey(MozcKeyEvent.SpecialKey.BACKSPACE), applyUnconsumed = false)
+        }
+    }
+
+    /** Tells the keyboard what a ⌫ flick would erase now (nothing while outputs are on their way). */
+    private fun updateStrokeErase() {
+        keyboardView?.strokeEraseText = strokeErase.erasable()?.text
     }
 
     /** [undoOf]: the command is an UNDO taking back that commit (checked when it answers). */
@@ -698,6 +731,7 @@ class MozkeyInputMethodService :
         cancelPendingCallback()
         val sentEpoch = epoch
         inFlight++
+        strokeErase.onSent(key = false)
         engine.sendCommand(command, compositionContext) { output ->
             if (sentEpoch != epoch) return@sendCommand
             inFlight--
@@ -800,6 +834,20 @@ class MozkeyInputMethodService :
         if (output.zenzLiveCorrectionApplied) Diagnostics.zenzAppliedOutputs.incrementAndGet()
         updateDynamicLabels()
         scheduleCallback(output)
+
+        // ⌫ flick (design §22): the composition as Mozc now has it, and what can be erased.
+        sendStrokeErase(strokeErase.onRendered(remainingReading, !hasPreedit || editableAtEnd(output.preedit)))
+        updateStrokeErase()
+    }
+
+    /** Nothing under conversion and the caret at the end: a BACKSPACE takes the last character. */
+    private fun editableAtEnd(preedit: Preedit): Boolean {
+        var length = 0
+        for (segment in preedit.segmentList) {
+            if (segment.annotation == Preedit.Segment.Annotation.HIGHLIGHT) return false
+            length += segment.value.codePointCount(0, segment.value.length)
+        }
+        return preedit.cursor == length
     }
 
     /** Shows [preedit] in the editor. Returns the part of it left of the cursor. */
@@ -1092,6 +1140,8 @@ class MozkeyInputMethodService :
         // RESET_CONTEXT below empties Mozc's undo stack too.
         commitUndo.invalidate()
         lastUndoAvailable = false
+        strokeErase.reset()
+        keyboardView?.strokeEraseText = null
         preeditBeforeCursor = ""
         candidateBase = emptyList()
         candidateBaseFocused = -1
