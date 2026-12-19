@@ -80,6 +80,11 @@ class SettingsActivity : Activity() {
             listOf(getString(R.string.settings_arte_stroke_syllable), getString(R.string.settings_arte_stroke_word)),
             arteStrokeModes.indexOf(prefs.arteStrokeMode),
         ) { index -> prefs.arteStrokeMode = arteStrokeModes[index] }
+        // How to use the word strokes, with animations (design §21). Always open: worth a
+        // look before switching the layout to アルテ.
+        val arteHelpRow = ui.actionRow(getString(R.string.settings_arte_help), getString(R.string.settings_arte_help_note)) {
+            startActivity(Intent(this, ArteWordHelpActivity::class.java))
+        }
         // The turn flick rows act on the 12-key kana flick keys only: greyed out with
         // the other kana layouts (owner's decision 12), and the trim / digit rows also
         // while the turn flick is off. The trim row is active on アルテ as well, with the
@@ -118,6 +123,7 @@ class SettingsActivity : Activity() {
             ui.card(
                 kanaLayoutRow,
                 arteStrokeRow,
+                arteHelpRow,
                 ui.toggleRow(
                     getString(R.string.settings_alphabet_flick), getString(R.string.settings_alphabet_flick_note),
                     prefs.alphabetLayout == AlphabetLayout.FLICK,

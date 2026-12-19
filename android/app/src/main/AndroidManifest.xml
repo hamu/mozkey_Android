@@ -39,6 +39,11 @@
         </activity>
 
         <activity
+            android:name=".settings.ArteWordHelpActivity"
+            android:exported="false"
+            android:label="@string/arte_help_title" />
+
+        <activity
             android:name=".dictionary.UserDictionaryActivity"
             android:exported="false"
             android:label="@string/dictionary_title"

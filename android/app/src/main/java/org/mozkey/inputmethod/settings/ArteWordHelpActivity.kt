@@ -1,0 +1,73 @@
+package org.mozkey.inputmethod.settings
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.View
+import android.widget.LinearLayout
+import org.mozkey.inputmethod.R
+
+/**
+ * How to use the アルテ word strokes (design §21): one card per gesture, each with an
+ * animation of the finger drawing an example word (ArteWordDemoView) over a short
+ * explanation. Opened from the settings screen, next to 「アルテのなぞり入力」.
+ */
+class ArteWordHelpActivity : Activity() {
+
+    private lateinit var ui: Ui
+    private lateinit var content: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ui = Ui(this)
+        content = ui.createPage(this)
+
+        content.addView(ui.header(getString(R.string.arte_help_title), getString(R.string.arte_help_subtitle)))
+        content.addView(ui.card(ui.block(note(R.string.arte_help_intro))))
+
+        section(
+            R.string.arte_help_corner_title, R.string.arte_help_corner_text,
+            ArteWordDemo.KYOUTO to R.string.arte_help_corner_kyouto,
+        )
+        section(
+            R.string.arte_help_rest_title, R.string.arte_help_rest_text,
+            ArteWordDemo.KONNICHIWA to R.string.arte_help_rest_konnichiwa,
+            ArteWordDemo.KITTE to R.string.arte_help_rest_kitte,
+        )
+        section(
+            R.string.arte_help_spill_title, R.string.arte_help_spill_text,
+            ArteWordDemo.TABERU to R.string.arte_help_spill_taberu,
+            ArteWordDemo.KOHII to R.string.arte_help_spill_kohii,
+            ArteWordDemo.RAPPA to R.string.arte_help_spill_rappa,
+        )
+        section(
+            R.string.arte_help_loop_title, R.string.arte_help_loop_text,
+            ArteWordDemo.GAKKOU to R.string.arte_help_loop_gakkou,
+            ArteWordDemo.MANGA to R.string.arte_help_loop_manga,
+        )
+        section(
+            R.string.arte_help_cancel_title, R.string.arte_help_cancel_text,
+            ArteWordDemo.CANCEL to R.string.arte_help_cancel_example,
+        )
+
+        content.addView(ui.sectionTitle(getString(R.string.arte_help_modes_title)))
+        content.addView(ui.card(ui.block(note(R.string.arte_help_modes_text))))
+    }
+
+    /** A titled card: the explanation, then each example's animation with its caption. */
+    private fun section(title: Int, text: Int, vararg examples: Pair<ArteWordDemo, Int>) {
+        content.addView(ui.sectionTitle(getString(title)))
+        val rows = ArrayList<View>()
+        rows.add(ui.block(note(text)))
+        for ((demo, caption) in examples) {
+            rows.add(
+                ui.block(
+                    ArteWordDemoView(this, demo, ui),
+                    ui.label(getString(caption), 13f, ui.secondary).apply { setPadding(0, ui.dp(6f), 0, 0) },
+                )
+            )
+        }
+        content.addView(ui.card(*rows.toTypedArray()))
+    }
+
+    private fun note(text: Int) = ui.label(getString(text), 15f).apply { setLineSpacing(ui.dp(3f).toFloat(), 1f) }
+}
