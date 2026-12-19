@@ -180,6 +180,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
         /** [StrokeEngine.switchPending] as last shown (one tap of feedback when it turns on). */
         var switchShown = false
+
+        /** [WordStrokeEngine.spillReady] as last shown (one tap of feedback when it turns on). */
+        var spillShown = false
     }
 
     private val repeatRunnable = object : Runnable {
@@ -386,8 +389,15 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 } else if (word.plainDirection >= 0) {
                     if (!guide) key.flicks.getOrNull(word.plainDirection)?.let { label = flickLabel(it) }
                 } else if (!guide) {
-                    // Without the guide the key shows what a release would enter ("きょうと", "×").
-                    if (!word.atRest) label = if (word.cancelPending) CANCEL_MARK else RomajiComposer.compose(word.romaji())
+                    // Without the guide the key shows what a release would enter ("きょうと", "×"),
+                    // and the flick letter coming back would add while spilled out ("たB", W2).
+                    if (!word.atRest) {
+                        label = when {
+                            word.cancelPending -> CANCEL_MARK
+                            word.spillReady -> RomajiComposer.compose(word.registeredRomaji()) + spillLabel(word)
+                            else -> RomajiComposer.compose(word.romaji())
+                        }
+                    }
                 } else if (word.leftOrigin && word.latchedFlick >= 0) {
                     key.flicks.getOrNull(word.latchedFlick)?.let { label = it.label }
                 }
@@ -569,7 +579,11 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      *     "× 取り消し" while a release would cancel the stroke;
      *  4. a ring around the finger filling up while it rests (one more of the letter
      *     when it closes);
-     *  5. the result bubble above the finger only for short results (up to 2 kana).
+     *  5. the result bubble above the finger only for short results (up to 2 kana);
+     *  6. spilling out of the 12 keys (W2): a bubble beside the cell the finger left
+     *     them from, on that side, with the flick letter coming back would put in ("B"),
+     *     filled once the finger is far enough out; on the trail a spilled letter is a
+     *     point on the cell's edge with its label.
      */
     private fun drawWordGuide(canvas: Canvas, touch: ActiveTouch, word: WordStrokeEngine) {
         if (!word.leftOrigin || word.switchPending || word.plainDirection >= 0) {
@@ -584,17 +598,42 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         trailPath.reset()
         items.forEachIndexed { i, e ->
             val r = arteKeys.getOrNull(e.cell)?.rect ?: return@forEachIndexed
-            if (i == 0) trailPath.moveTo(r.centerX(), r.centerY()) else trailPath.lineTo(r.centerX(), r.centerY())
+            val px = trailX(r, e)
+            val py = trailY(r, e)
+            if (i == 0) trailPath.moveTo(px, py) else trailPath.lineTo(px, py)
         }
         trailPath.lineTo(word.x, word.y)
         trailPaint.color = (accent and 0x00FFFFFF) or 0x99000000.toInt()
         trailPaint.strokeWidth = dp(4f)
         canvas.drawPath(trailPath, trailPaint)
         for (e in items) {
-            val r = arteKeys.getOrNull(e.cell)?.rect ?: continue
+            val placed = arteKeys.getOrNull(e.cell) ?: continue
+            val r = placed.rect
             keyPaint.color = accent
-            canvas.drawCircle(r.centerX(), r.centerY(), dp(4.5f), keyPaint)
+            canvas.drawCircle(trailX(r, e), trailY(r, e), dp(4.5f), keyPaint)
+            if (e.spill >= 0) {
+                placed.key.flicks.getOrNull(e.spill)?.let { drawCornerMark(canvas, r, Dir8.ofFlick(e.spill), flickLabel(it), true, keyHeight) }
+            }
             if (e.count > 1) drawCornerMark(canvas, r, Dir8.NE, "×${e.count}", true, keyHeight)
+        }
+
+        // 6. Spilled out of the 12 keys: the flick letter coming back would put in.
+        val spillCell = word.spillCell
+        if (spillCell >= 0) {
+            val placed = arteKeys.getOrNull(spillCell)
+            val flick = placed?.key?.flicks?.getOrNull(word.spillDirection)
+            if (placed != null && flick != null) {
+                val r = placed.rect
+                when (word.spillDirection) {
+                    Key.LEFT -> previewRect.set(r.left - gap - r.width(), r.top, r.left - gap, r.bottom)
+                    Key.RIGHT -> previewRect.set(r.right + gap, r.top, r.right + gap + r.width(), r.bottom)
+                    else -> {
+                        val bubble = r.height().coerceAtMost(r.top - gap + overflowTop).coerceAtLeast(r.height() * 0.45f)
+                        previewRect.set(r.left, r.top - gap - bubble, r.right, r.top - gap)
+                    }
+                }
+                drawTurnBubble(canvas, previewRect, flickLabel(flick), word.spillReady, keyHeight)
+            }
         }
 
         // 2. The syllable being made, and the cell under the finger.
@@ -632,8 +671,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
             postInvalidateOnAnimation()
         }
 
-        // 5. Short results also above the finger.
-        if (!word.cancelPending && result.length <= 2) {
+        // 5. Short results also above the finger (not while spilled out: the bubble of 6. is the result there).
+        if (!word.cancelPending && spillCell < 0 && result.length <= 2) {
             labelPaint.textSize = keyHeight * 0.42f
             val w = maxOf(touch.placed.rect.width(), labelPaint.measureText(result) + dp(12f)).coerceAtMost(width.toFloat())
             val left = (word.x - w / 2f).coerceIn(0f, (width - w).coerceAtLeast(0f))
@@ -658,8 +697,15 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         markOutlinePaint.strokeWidth = dp(1.5f)
         canvas.drawRoundRect(guideCell, corner, corner, markOutlinePaint)
         val cancel = word.cancelPending
+        val spill = if (word.spillReady) spillLabel(word) else ""
         val fixed = if (cancel) "" else RomajiComposer.compose(word.registeredRomaji())
-        val text = if (cancel) CANCEL_LABEL else result
+        // Spilled far enough out (W2): the flick letter is what coming back adds.
+        val text = when {
+            cancel && spill.isNotEmpty() -> "$CANCEL_LABEL $SPILL_BACK_LABEL$spill"
+            cancel -> CANCEL_LABEL
+            spill.isNotEmpty() -> fixed + spill
+            else -> result
+        }
         val head = if (!cancel && text.startsWith(fixed)) fixed else ""
         val tail = text.substring(head.length)
         labelPaint.textSize = bandHeight * 0.6f
@@ -676,6 +722,19 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         canvas.drawText(tail, start + headWidth, baseline, labelPaint)
         labelPaint.textAlign = Paint.Align.CENTER
     }
+
+    /** The trail point of [e] in [r]: the middle of the cell, a spilled flick letter on the cell's edge on its side. */
+    private fun trailX(r: RectF, e: WordStrokeEngine.Element): Float = when (e.spill) {
+        Key.LEFT -> r.left
+        Key.RIGHT -> r.right
+        else -> r.centerX()
+    }
+
+    private fun trailY(r: RectF, e: WordStrokeEngine.Element): Float = if (e.spill == Key.UP) r.top else r.centerY()
+
+    /** The label of the flick letter a word stroke spilled out of the 12 keys would put in ("B", "ー"), or "". */
+    private fun spillLabel(word: WordStrokeEngine): String =
+        arteKeys.getOrNull(word.spillCell)?.key?.flicks?.getOrNull(word.spillDirection)?.let(::flickLabel) ?: ""
 
     /** A small round mark with [mark] in the middle of [r] (the アルテ target map). */
     private fun drawCenterMark(canvas: Canvas, r: RectF, mark: String, keyHeight: Float) {
@@ -1233,9 +1292,14 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         }
         if (touch.direction != -1) timer.removeCallbacks(longPressRunnable)
         // One tap of feedback for each letter registered or counted once more by resting
-        // (design §17.2.3), and when a release would switch to the 10-key (S → K).
-        val feedback = word.registrations != previousRegistrations || switchPending && !touch.switchShown
+        // (design §17.2.3), when a release would switch to the 10-key (S → K), and when
+        // the finger is far enough out for a spilled flick letter (W2).
+        val spillReady = word.spillReady
+        val feedback = word.registrations != previousRegistrations ||
+            switchPending && !touch.switchShown ||
+            spillReady && !touch.spillShown
         touch.switchShown = switchPending
+        touch.spillShown = spillReady
         if (feedback && hapticEnabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         invalidate()
     }
@@ -1310,6 +1374,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         /** The word band while a release would cancel the stroke, and the key label without the guide. */
         private const val CANCEL_LABEL = "× 取り消し"
         private const val CANCEL_MARK = "×"
+
+        /** After "× 取り消し" while a spilled flick letter is ready: coming back puts it in ("戻ると B"). */
+        private const val SPILL_BACK_LABEL = "戻ると "
 
         /** The rest ring appears once this much of a count has passed (not while merely slowing down). */
         private const val REST_RING_DELAY = 0.2f
