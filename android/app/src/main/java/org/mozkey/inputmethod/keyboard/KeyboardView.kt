@@ -394,7 +394,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                     if (!word.atRest) {
                         label = when {
                             word.cancelPending -> CANCEL_MARK
-                            word.spillReady -> RomajiComposer.compose(word.registeredRomaji()) + spillLabel(word)
+                            word.spillReady -> RomajiComposer.compose(word.registeredRomajiBeforeSpill()) + spillLetters(word)
                             else -> RomajiComposer.compose(word.romaji())
                         }
                     }
@@ -583,7 +583,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      *  6. spilling out of the 12 keys (W2): a bubble beside the cell the finger left
      *     them from, on that side, with the flick letter coming back would put in ("B"),
      *     filled once the finger is far enough out; on the trail a spilled letter is a
-     *     point on the cell's edge with its label.
+     *     point on the cell's edge with its label. Resting out there counts the letter
+     *     (§19.7): the ring of 4. runs there, the bubble shows "P×2", the band "らPP".
      */
     private fun drawWordGuide(canvas: Canvas, touch: ActiveTouch, word: WordStrokeEngine) {
         if (!word.leftOrigin || word.switchPending || word.plainDirection >= 0) {
@@ -632,7 +633,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                         previewRect.set(r.left, r.top - gap - bubble, r.right, r.top - gap)
                     }
                 }
-                drawTurnBubble(canvas, previewRect, flickLabel(flick), word.spillReady, keyHeight)
+                // Rested out there (§19.7): how many of it so far ("P×2").
+                val count = word.spillCount
+                drawTurnBubble(canvas, previewRect, flickLabel(flick) + if (count > 1) "×$count" else "", word.spillReady, keyHeight)
             }
         }
 
@@ -697,8 +700,8 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         markOutlinePaint.strokeWidth = dp(1.5f)
         canvas.drawRoundRect(guideCell, corner, corner, markOutlinePaint)
         val cancel = word.cancelPending
-        val spill = if (word.spillReady) spillLabel(word) else ""
-        val fixed = if (cancel) "" else RomajiComposer.compose(word.registeredRomaji())
+        val spill = if (word.spillReady) spillLetters(word) else ""
+        val fixed = if (cancel) "" else RomajiComposer.compose(if (spill.isNotEmpty()) word.registeredRomajiBeforeSpill() else word.registeredRomaji())
         // Spilled far enough out (W2): the flick letter is what coming back adds.
         val text = when {
             cancel && spill.isNotEmpty() -> "$CANCEL_LABEL $SPILL_BACK_LABEL$spill"
@@ -735,6 +738,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     /** The label of the flick letter a word stroke spilled out of the 12 keys would put in ("B", "ー"), or "". */
     private fun spillLabel(word: WordStrokeEngine): String =
         arteKeys.getOrNull(word.spillCell)?.key?.flicks?.getOrNull(word.spillDirection)?.let(::flickLabel) ?: ""
+
+    /** [spillLabel] as many times as the word has it out there (rested there, §19.7: "PP", "ーー"), at least once. */
+    private fun spillLetters(word: WordStrokeEngine): String = spillLabel(word).repeat(word.spillCount.coerceAtLeast(1))
 
     /** A small round mark with [mark] in the middle of [r] (the アルテ target map). */
     private fun drawCenterMark(canvas: Canvas, r: RectF, mark: String, keyHeight: Float) {

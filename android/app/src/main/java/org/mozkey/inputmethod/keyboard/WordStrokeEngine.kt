@@ -69,6 +69,11 @@ import kotlin.math.min
  *    [CANCEL_DISTANCE_FACTOR], short of it the overshoot. Not for the first letter's
  *    own flick out of the key (K → up = F is the latch) nor for the bottom row's
  *    punctuation (no letter below the keys).
+ *  - Resting out there (§19.7): far enough out, a rest counts the flick letter by the
+ *    rest schedule (there on arrival, fixed at [WORD_STOP_MS], 2 at 250 ms, 3 at 750,
+ *    then every 250): らっぱ = R → A → H, up, rest there (p, 250 ms: pp), → A. Coming
+ *    back adds none of its own; a rest back on the cell goes on counting. Lifted out
+ *    there the cancel / overshoot rules stay (the cancel always works).
  *
  * Not yet (design §17.8): G Z M in the middle of a word (W3, a loop in the cell: for
  * now lift before them and latch), undoing the last stroke with ⌫ (W4).
@@ -189,6 +194,13 @@ class WordStrokeEngine(
     private var insideX = 0f
     private var insideY = 0f
 
+    // Resting out there (W2, §19.7): the excursion's cell and side (cell × 4 + side, -1
+    // while no spill is ready), the element the rest counts on (-1 before its 1st count)
+    // and its count.
+    private var outKey = -1
+    private var outVisit = -1
+    private var outDwell = 0
+
     private val list = ArrayList<Element>()
     private var nextId = 0
 
@@ -262,6 +274,14 @@ class WordStrokeEngine(
     val spillReady: Boolean
         get() = spillCell >= 0 && awayDepth >= spillDistance
 
+    /**
+     * While [spillReady]: how many of the flick letter the word has there already
+     * (counted by resting out there, or put in by the same flick just before); 0 while
+     * it is only what coming back would put in (W2, §19.7).
+     */
+    val spillCount: Int
+        get() = if (restingOut()) list.firstOrNull { it.id == outVisit }?.count ?: 0 else 0
+
     /** The romaji a release now would send. */
     fun romaji(): String = when {
         inTapZone && !leftOrigin -> start.letter.toString()
@@ -272,6 +292,13 @@ class WordStrokeEngine(
 
     /** The romaji of the letters registered so far, without the release cell (the fixed part of the guide). */
     fun registeredRomaji(): String = if (inTapZone && !leftOrigin) start.letter.toString() else romajiOf(list, -1, -1)
+
+    /**
+     * While spilled out: [registeredRomaji] without the flick letter of [spillCount]
+     * (the guide shows that one as its label, [spillCount] times: "らPP", "こーー").
+     */
+    fun registeredRomajiBeforeSpill(): String =
+        if (spillCount > 0) romajiOf(list.filter { it.id != outVisit }, -1, -1) else registeredRomaji()
 
     /**
      * The target map of the guide (design §17.5-3): while the letters end in
@@ -307,9 +334,9 @@ class WordStrokeEngine(
      * at [WORD_STOP_MS] is no turn of the ring): one full ring = one more letter.
      */
     fun restProgress(time: Long): Float {
-        if (!countsRest()) return -1f
+        if (!countsAnyRest()) return -1f
         val from = restSum(restCounted)
-        val to = restSum(restCounted + if (visitDwell == 0) 2 else 1)
+        val to = restSum(restCounted + if (dwell() == 0) 2 else 1)
         return ((time - restSince - from).toFloat() / (to - from)).coerceIn(0f, 1f)
     }
 
@@ -354,6 +381,7 @@ class WordStrokeEngine(
         trackY(x, y, time)
         trackSpill(x, y, time)
         updateCurrent(time)
+        syncOut(time)
         if (hypot(x - restX, y - restY) > StrokeEngine.REST_RADIUS_DP * thresholds.density) {
             resetRest(time)
             restX = x
@@ -378,7 +406,7 @@ class WordStrokeEngine(
         if (latchedFlick >= 0 && inTapZone && !leftOrigin) {
             add(maxOf(restSince, tapZoneSince) + StrokeEngine.UNLATCH_DWELL_MS)
         }
-        if (countsRest()) add(restSince + restDeadline(restCounted + 1))
+        if (countsAnyRest()) add(restSince + restDeadline(restCounted + 1))
         return deadline
     }
 
@@ -520,7 +548,37 @@ class WordStrokeEngine(
         }
     }
 
-    private fun countsRest(): Boolean = !plain && leftOrigin && current >= 0 && inHold(current, x, y)
+    private fun countsRest(): Boolean = !plain && leftOrigin && current >= 0 && inHold(current, x, y) && !restingOut()
+
+    /** Out of the 12 keys far enough for a flick letter (W2): a rest there counts that letter (§19.7). */
+    private fun restingOut(): Boolean = !plain && spillReady
+
+    private fun countsAnyRest(): Boolean = countsRest() || restingOut()
+
+    /** The count of what the rest counts on: the visit of [current], or the flick letter out there. */
+    private fun dwell(): Int = if (restingOut()) outDwell else visitDwell
+
+    /**
+     * Follows the excursion the rest out there belongs to: on reaching the spill
+     * distance (or on a new side) the rest starts over; the flick letter just put in by
+     * the same cell and side (an earlier excursion) is the same visit, as back on a cell.
+     */
+    private fun syncOut(time: Long) {
+        val key = if (restingOut()) awayCell * 4 + awaySide else -1
+        if (key == outKey) return
+        outKey = key
+        resetRest(time)
+        restX = x
+        restY = y
+        val last = list.last()
+        if (key >= 0 && last.cell == awayCell && last.spill == awaySide) {
+            outVisit = last.id
+            outDwell = last.count
+        } else {
+            outVisit = -1
+            outDwell = 0
+        }
+    }
 
     private fun resetRest(time: Long) {
         restSince = time
@@ -540,6 +598,12 @@ class WordStrokeEngine(
                 visitDwell++
                 rest(time)
             }
+        } else if (restingOut()) {
+            while (time - restSince >= restDeadline(restCounted + 1)) {
+                restCounted++
+                outDwell++
+                restOut(time)
+            }
         }
     }
 
@@ -550,7 +614,7 @@ class WordStrokeEngine(
      * interval of the count it makes; the 1st takes none (there on arrival).
      */
     private fun restSum(k: Int): Long {
-        val base = visitDwell - restCounted
+        val base = dwell() - restCounted
         var t = 0L
         for (j in 1..k) t += dwellInterval(base + j)
         return t
@@ -587,6 +651,50 @@ class WordStrokeEngine(
             itemsVersion++
             if (visitDwell > 1) registrations++
         }
+    }
+
+    /**
+     * One more rest count out of the 12 keys, far enough for the flick letter (W2,
+     * §19.7: らっぱ = R → A → H, up, rest there: p, 250 ms: pp, → A). The 1st count puts
+     * the letter in as coming back would (h → p when H led out), from the 2nd on it is
+     * one more of it. Feedback from the 2nd count on: the 1st was announced when the
+     * finger got far enough out (a rested hh that becomes pp is no new count either).
+     * Lifted out there, the rules of [cancelAt] and the overshoot stay: past the cancel
+     * distance nothing is sent, short of it the counted letters end the word (こーー).
+     */
+    private fun restOut(time: Long) {
+        val letter = spillLetter(awayCell, awaySide) ?: return
+        segmentX = x
+        segmentY = y
+        pivotX = x
+        pivotY = y
+        hasHeading = false
+        val index = list.indexOfFirst { it.id == outVisit }
+        if (index >= 0) {
+            val e = list[index]
+            if (outDwell > e.count || !e.rested) {
+                record(time)
+                list[index] = e.with(count = maxOf(e.count, outDwell), rested = true)
+                itemsVersion++
+                if (outDwell > e.count) registrations++
+            }
+            return
+        }
+        record(time)
+        val last = list.last()
+        val e: Element
+        if (wayOut(last, awayCell, letter)) {
+            // The rested hh that led out stays two (bb), as coming back would make it.
+            e = last.with(letter = letter, spill = awaySide, count = maxOf(last.count, outDwell), rested = true)
+            list[list.size - 1] = e
+            if (yId == e.id) yId = -1
+        } else {
+            e = Element(nextId++, awayCell, letter, outDwell, true, awaySide)
+            list.add(e)
+        }
+        outVisit = e.id
+        outDwell = e.count
+        itemsVersion++
     }
 
     private fun record(time: Long) {
@@ -884,21 +992,26 @@ class WordStrokeEngine(
     /** The flick letter [letter] of [cell] on [side], put in on the way back into the 12 keys. */
     private fun spill(cell: Int, side: Int, letter: Char, time: Long) {
         val last = list.last()
-        // The same flick again: as a corner in the cell just registered (rest to repeat).
-        if (last.cell == cell && last.spill == side) return
-        record(time)
         val e: Element
-        if (wayOut(last, cell, letter)) {
-            // The corner that led out (U → H, then right) registered H: it was the way to B.
-            e = last.with(letter = letter, spill = side)
-            list[list.size - 1] = e
-            if (yId == e.id) yId = -1
+        if (last.cell == cell && last.spill == side) {
+            // The same flick again (or put in by resting out there, §19.7): as a corner
+            // in the cell just registered, no second one; the visit of the cell goes on
+            // with its count (a rest there adds more).
+            e = last
         } else {
-            e = Element(nextId++, cell, letter, 1, false, side)
-            list.add(e)
+            record(time)
+            if (wayOut(last, cell, letter)) {
+                // The corner that led out (U → H, then right) registered H: it was the way to B.
+                e = last.with(letter = letter, spill = side)
+                list[list.size - 1] = e
+                if (yId == e.id) yId = -1
+            } else {
+                e = Element(nextId++, cell, letter, 1, false, side)
+                list.add(e)
+            }
+            itemsVersion++
+            registrations++
         }
-        itemsVersion++
-        registrations++
         if (current == cell) {
             if (isRepeat(list, cell)) {
                 // Still the same visit: no letter of its own, a rest doubles the flick letter.

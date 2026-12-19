@@ -851,4 +851,127 @@ class WordStrokeEngineTest {
         }
         assertEquals(2 * 5 * 5 * 3 * 3, checked)
     }
+
+    // ------------------------------------------------------------ resting out there (W2, §19.7)
+
+    /**
+     * らっぱ as the owner pictures it (2026-12-19): R → A → H, up out of the keys and
+     * rest there (p on arrival, 250 ms: pp, 750 ms: ppp), then back to A.
+     */
+    @Test
+    fun restingOutThereCountsTheFlickLetter() {
+        for (g in both) {
+            assertEquals("$g", "rapa", Word(g, "R").path("AH").out("H", Key.UP).rest(one).path("A").up())
+            assertEquals("$g", "rappa", Word(g, "R").path("AH").out("H", Key.UP).rest(two).path("A").up())
+            assertEquals("$g", "rapppa", Word(g, "R").path("AH").out("H", Key.UP).rest(three).path("A").up())
+            assertEquals("$g", "らっぱ", RomajiComposer.compose(Word(g, "R").path("AH").out("H", Key.UP).rest(two).path("A").up()))
+            // The rest back on H (the way so far) still doubles it.
+            assertEquals("$g", "rappa", Word(g, "R").path("AH").out("H", Key.UP).path("H").rest(two).path("A").up())
+            // Rested on H before going out (hh): stays pp, a rest out there makes the 3rd at 750 ms.
+            assertEquals("$g", "rappa", Word(g, "R").path("AH").rest(two).out("H", Key.UP).rest(two).path("A").up())
+            assertEquals("$g", "rapppa", Word(g, "R").path("AH").rest(two).out("H", Key.UP).rest(three).path("A").up())
+            // Too short a stop (moving on before 150 ms): coming back puts in one.
+            assertEquals("$g", "rapa", Word(g, "R").path("AH").out("H", Key.UP).rest(100).path("A").up())
+        }
+    }
+
+    /** Every flick letter out of the 12 keys counts by resting there, as a cell does. */
+    @Test
+    fun restingOutThereWorksForEveryFlickLetter() {
+        // start, through, spilled from, side, then, result
+        val cases = listOf(
+            listOf("T", "AH", "H", Key.RIGHT, "ERU", "tabberu"), // B
+            listOf("I", "T", "T", Key.RIGHT, "O", "iddo"), // D
+            listOf("A", "R", "R", Key.RIGHT, "A", "awwa"), // W
+            listOf("S", "OK", "K", Key.UP, "A", "soffa"), // F
+            listOf("T", "H", "H", Key.UP, "A", "tppa"), // P
+            listOf("K", "O", "O", Key.RIGHT, "O", "ko--"), // ー: こーー
+            listOf("K", "A", "A", Key.UP, "A", "kaxxa"), // X (the vowel after it is a new visit)
+            listOf("K", "A", "A", Key.LEFT, "A", "kcca"), // c
+            listOf("S", "Y", "Y", Key.LEFT, "YA", "slla"), // L
+            listOf("N", "I", "I", Key.LEFT, "I", "nqqi"), // Q
+            listOf("K", "EU", "U", Key.LEFT, "U", "kevvu"), // v
+        )
+        for (g in both) {
+            for (depth in listOf(0.35f, 0.45f)) {
+                for (c in cases) {
+                    val w = Word(g, c[0] as String).path(c[1] as String).out(c[2] as String, c[3] as Int, depth).rest(two)
+                    assertEquals("$g $depth $c", 2, w.engine.spillCount)
+                    assertEquals("$g $depth $c", c[5], w.path(c[4] as String).up())
+                }
+            }
+            assertEquals("$g", "こーーひー", RomajiComposer.compose(
+                Word(g, "K").path("O").out("O", Key.RIGHT).rest(two).path("HIO").out("O", Key.RIGHT).path("O").up(),
+            ))
+        }
+    }
+
+    /**
+     * The guide while resting out there: the count of the flick letter ([spillCount]
+     * for the bubble "P×2" and the band "らPP"), the ring, the timer, one feedback per
+     * count from the 2nd on (the 1st was the feedback of getting far enough out).
+     */
+    @Test
+    fun restingOutThereGuideState() {
+        for (g in both) {
+            val w = Word(g, "R").path("AH").out("H", Key.UP)
+            assertTrue("$g", w.engine.spillReady)
+            assertEquals("$g", 0, w.engine.spillCount)
+            assertEquals("$g", "ra", w.engine.registeredRomajiBeforeSpill())
+            assertTrue("$g", w.engine.nextDeadline() != null)
+            assertTrue("$g", w.engine.restProgress(w.time) >= 0f)
+            val before = w.engine.registrations
+            w.rest(one)
+            assertEquals("$g", 1, w.engine.spillCount)
+            assertEquals("$g", before, w.engine.registrations)
+            assertEquals("$g", "rap", w.engine.items.joinToString("") { it.letter.toString().repeat(it.count) })
+            assertEquals("$g", "ra", w.engine.registeredRomajiBeforeSpill())
+            val ring = w.engine.restProgress(w.time)
+            assertTrue("$g $ring", ring > 0f && ring < 1f)
+            w.restUntil(w.time - one + two)
+            assertEquals("$g", 2, w.engine.spillCount)
+            assertEquals("$g", before + 1, w.engine.registrations)
+            assertEquals("$g", "ra", w.engine.registeredRomajiBeforeSpill())
+            assertEquals("$g", "rapp", w.engine.items.joinToString("") { it.letter.toString().repeat(it.count) })
+            w.restUntil(w.time - two + three)
+            assertEquals("$g", 3, w.engine.spillCount)
+            assertEquals("$g", before + 2, w.engine.registrations)
+            // Back in: the count stays with the letter, no feedback for coming back.
+            w.path("H")
+            assertEquals("$g", 0, w.engine.spillCount)
+            assertEquals("$g", before + 2, w.engine.registrations)
+            assertEquals("$g", "rappp", w.engine.items.joinToString("") { it.letter.toString().repeat(it.count) })
+            // Out again on the same side: the same letter, its count goes on (no 2nd p).
+            val again = Word(g, "T").path("AH").out("H", Key.RIGHT).path("H").out("H", Key.RIGHT)
+            assertEquals("$g", 1, again.engine.spillCount)
+            assertEquals("$g", "tabbe", again.rest(two).path("E").up())
+        }
+    }
+
+    /**
+     * Lifted out there after resting (design §19.7): the rules of the lift outside stay.
+     * Past the cancel distance nothing is sent (the cancel always works, the band says
+     * "× 取り消し 戻ると PP"); short of it, an overshoot ending with what was counted.
+     */
+    @Test
+    fun liftedOutThereAfterRestingKeepsTheCancelAndTheOvershoot() {
+        for (g in both) {
+            val far = Word(g, "R").path("AH").out("H", Key.UP, 0.7f).rest(two)
+            assertEquals("$g", 2, far.engine.spillCount)
+            assertTrue("$g", far.engine.cancelPending)
+            assertNull("$g", far.release().action)
+            // Coming back from there instead: the counted letters stay.
+            assertEquals("$g", "rappa", Word(g, "R").path("AH").out("H", Key.UP, 0.7f).rest(two).path("A").up())
+            // Short of the cancel: the overshoot. A consonant at the end is not sent (ら), ー is (こーー).
+            val over = Word(g, "R").path("AH").out("H", Key.UP, 0.4f).rest(two)
+            assertFalse("$g", over.engine.cancelPending)
+            assertEquals("$g", "ra", over.up())
+            val long = Word(g, "K").path("O").out("O", Key.RIGHT, 0.4f).rest(two)
+            assertFalse("$g", long.engine.cancelPending)
+            assertEquals("$g", "ko--", long.engine.romaji())
+            assertEquals("$g", "ko--", long.up())
+            val farLong = Word(g, "K").path("O").out("O", Key.RIGHT, 0.7f).rest(two)
+            assertNull("$g", farLong.release().action)
+        }
+    }
 }
