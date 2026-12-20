@@ -90,7 +90,7 @@ object StrokeRecordCodec {
         r.origin.toString(),
         r.durationMs.toString(),
         escape(r.romaji),
-        num(r.density),
+        r.density.toString(),
         r.cells.joinToString(";") { "${num(it.left)},${num(it.top)},${num(it.right)},${num(it.bottom)},${escapeChar(it.letter)}" },
         r.points.joinToString(";") { "${it.t},${num(it.x)},${num(it.y)}" },
         r.corners.joinToString(";") { "${it.t},${num(it.x)},${num(it.y)},${num(it.bendDeg)},${it.cell},${it.outcome.code}" },
