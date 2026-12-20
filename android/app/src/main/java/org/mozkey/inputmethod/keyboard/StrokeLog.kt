@@ -104,8 +104,8 @@ object StrokeRecordCodec {
         } else {
             StrokeRecord(
                 startedAt = f[1].toLong(),
-                mode = StrokeMode.of(f[2].single()) ?: return null,
-                outcome = StrokeOutcome.of(f[3].single()) ?: return null,
+                mode = StrokeMode.of(f[2].single()) ?: throw IllegalArgumentException(f[2]),
+                outcome = StrokeOutcome.of(f[3].single()) ?: throw IllegalArgumentException(f[3]),
                 origin = f[4].toInt(),
                 durationMs = f[5].toLong(),
                 romaji = unescape(f[6]),
