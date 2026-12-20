@@ -113,6 +113,15 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
      */
     var strokeEraseText: String? = null
 
+    /**
+     * なぞり入力のデバッグ記録 (design stroke-debug): set by the service while the setting
+     * is on and the field may be recorded (not a password / incognito field). Each アルテ
+     * touch that moved past the flick distance is handed over on release, on the main
+     * thread. Null = nothing is recorded (no recorder, no observer: no cost). A touch in
+     * progress keeps what it started with.
+     */
+    var strokeRecordSink: ((StrokeRecord) -> Unit)? = null
+
     /** Space above / below this view that the flick guide may draw into, in pixels. */
     var overflowTop = 0f
     var overflowBottom = 0f
@@ -195,6 +204,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
 
         /** Set when this touch started on an アルテ key with [arteWordStroke] on. */
         var word: WordStrokeEngine? = null
+
+        /** The debug log of a [word] / [stroke] touch while [strokeRecordSink] is set. */
+        var recorder: StrokeRecorder? = null
 
         /** [StrokeEngine.switchPending] as last shown (one tap of feedback when it turns on). */
         var switchShown = false
@@ -1252,6 +1264,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                     val thresholds = StrokeEngine.Thresholds(flickThreshold, dp(1f))
                     touch.word = WordStrokeEngine(arteCells, arteCell, thresholds).also {
                         it.down(touch.downX, touch.downY, event.eventTime)
+                        it.observer = newRecorder(touch, StrokeMode.WORD, arteCell, event.eventTime)
                     }
                 }
                 // Consonant keys, Y, and the vowel keys with a flick consonant (A I U, design §16).
@@ -1260,6 +1273,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                     val thresholds = StrokeEngine.Thresholds(flickThreshold, dp(1f), strokeDwellRegister)
                     touch.stroke = StrokeEngine(arteCells, arteIndex, thresholds).also {
                         it.down(touch.downX, touch.downY, event.eventTime)
+                        it.observer = newRecorder(touch, StrokeMode.SYLLABLE, arteIndex, event.eventTime)
                     }
                 }
                 // Release-fired function keys can begin a trim flick; the repeat keys
@@ -1392,11 +1406,14 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         val previousTarget = stroke.target
         val previousRegistrations = stroke.registrations
         var changed = false
+        val recorder = touch.recorder
         for (h in 0 until event.historySize) {
+            recorder?.point(event.getHistoricalX(index, h), event.getHistoricalY(index, h), event.getHistoricalEventTime(h))
             changed = stroke.move(
                 event.getHistoricalX(index, h), event.getHistoricalY(index, h), event.getHistoricalEventTime(h),
             ) || changed
         }
+        recorder?.point(event.getX(index), event.getY(index), event.eventTime)
         changed = stroke.move(event.getX(index), event.getY(index), event.eventTime) || changed
         if (changed) {
             strokeChanged(touch, stroke, previousTarget, previousRegistrations)
@@ -1435,12 +1452,16 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     private fun moveWord(event: MotionEvent, index: Int, touch: ActiveTouch, word: WordStrokeEngine) {
         val previousRegistrations = word.registrations
         var changed = false
+        val recorder = touch.recorder
         for (h in 0 until event.historySize) {
-            changed = word.move(
-                event.getHistoricalX(index, h), event.getHistoricalY(index, h), event.getHistoricalEventTime(h),
-            ) || changed
+            val time = event.getHistoricalEventTime(h)
+            recorder?.point(event.getHistoricalX(index, h), event.getHistoricalY(index, h), time)
+            changed = word.move(event.getHistoricalX(index, h), event.getHistoricalY(index, h), time) || changed
+            recorder?.let { observeWord(it, word, time) }
         }
+        recorder?.point(event.getX(index), event.getY(index), event.eventTime)
         changed = word.move(event.getX(index), event.getY(index), event.eventTime) || changed
+        recorder?.let { observeWord(it, word, event.eventTime) }
         if (changed) {
             wordChanged(touch, word, previousRegistrations)
         } else if (word.leftOrigin && flickPreviewEnabled) {
@@ -1472,6 +1493,31 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         touch.spillShown = spillReady
         if (feedback && hapticEnabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         invalidate()
+    }
+
+    /**
+     * The debug recorder of a touch that starts on an アルテ key, or null while
+     * [strokeRecordSink] is not set. Kept on [touch]; returned as the engine's observer.
+     */
+    private fun newRecorder(touch: ActiveTouch, mode: StrokeMode, origin: Int, downTime: Long): StrokeRecorder? {
+        if (strokeRecordSink == null) return null
+        return StrokeRecorder(
+            mode, arteCells, origin, dp(1f), System.currentTimeMillis(), downTime, touch.downX, touch.downY, flickThreshold,
+        ).also { touch.recorder = it }
+    }
+
+    /** What the word guide shows of loops and spills, for the recorder's near misses. */
+    private fun observeWord(recorder: StrokeRecorder, word: WordStrokeEngine, time: Long) {
+        recorder.loopState(time, word.loopCell, word.loopProgress)
+        recorder.spillState(time, word.spillCell, word.spillReady)
+    }
+
+    /** Hands the finished record of [touch] to [strokeRecordSink] (taps are not recorded). */
+    private fun record(touch: ActiveTouch, releaseTime: Long?, romaji: String, outcome: StrokeOutcome) {
+        val recorder = touch.recorder ?: return
+        touch.recorder = null
+        val sink = strokeRecordSink ?: return
+        recorder.finish(releaseTime, romaji, outcome)?.let(sink)
     }
 
     private fun scheduleWordTick(word: WordStrokeEngine) {
@@ -1509,9 +1555,28 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 // Null = cancelled outside the 12 keys: nothing is sent (design §17.6).
                 val result = word.release(releaseTime)
                 result.action?.let { fireStroke(it, result.romaji, word.leftOrigin) }
+                if (touch.recorder != null) {
+                    val outcome = when {
+                        result.action == null -> StrokeOutcome.CANCEL
+                        releaseTime == null -> StrokeOutcome.INTERRUPTED
+                        result.romaji.isEmpty() -> StrokeOutcome.SYMBOL
+                        !word.leftOrigin -> StrokeOutcome.KEY
+                        else -> StrokeOutcome.STROKE
+                    }
+                    record(touch, releaseTime, result.romaji, outcome)
+                }
             } else if (stroke != null) {
                 val result = stroke.release(releaseTime)
                 fireStroke(result.action, result.romaji, stroke.leftOrigin)
+                if (touch.recorder != null) {
+                    val outcome = when {
+                        releaseTime == null -> StrokeOutcome.INTERRUPTED
+                        result.romaji.isEmpty() -> StrokeOutcome.SYMBOL
+                        !stroke.leftOrigin -> StrokeOutcome.KEY
+                        else -> StrokeOutcome.STROKE
+                    }
+                    record(touch, releaseTime, result.romaji, outcome)
+                }
             } else if (turn != null) {
                 fire(turn.release(releaseTime).action)
             } else {

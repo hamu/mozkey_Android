@@ -199,6 +199,14 @@ class Prefs(context: Context) {
         get() = raw.getBoolean(KEY_PHRASE_HISTORY, true)
         set(value) = raw.edit().putBoolean(KEY_PHRASE_HISTORY, value).apply()
 
+    /**
+     * なぞり入力のデバッグ記録 (design stroke-debug): records each アルテ stroke in the
+     * app's own storage for the viewer (never sent). Off by default.
+     */
+    var strokeDebug: Boolean
+        get() = raw.getBoolean(KEY_STROKE_DEBUG, false)
+        set(value) = raw.edit().putBoolean(KEY_STROKE_DEBUG, value).apply()
+
     /** Shows the key that switches to another input method (the globe key). */
     var showImeSwitchKey: Boolean
         get() = raw.getBoolean(KEY_SHOW_IME_SWITCH_KEY, true)
@@ -218,6 +226,7 @@ class Prefs(context: Context) {
         const val KEY_INCOGNITO = "incognito"
         const val KEY_PHRASE_HISTORY = "phrase_history"
         const val KEY_SHOW_IME_SWITCH_KEY = "show_ime_switch_key"
+        const val KEY_STROKE_DEBUG = "stroke_debug"
         const val KEY_KEYBOARD_HEIGHT = "keyboard_height_percent"
         const val KEY_FLICK_PREVIEW = "flick_preview"
         const val KEY_FLICK_SENSITIVITY = "flick_sensitivity"

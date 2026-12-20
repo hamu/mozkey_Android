@@ -28,6 +28,26 @@
     <string name="settings_arte_stroke_word">単語</string>
     <string name="settings_arte_help">なぞり入力（単語）の使い方</string>
     <string name="settings_arte_help_note">曲がる・止まる・はみ出す・円を描く・取り消し・⌫ でまるごと消すを、動く図で説明します</string>
+    <string name="settings_stroke_debug">なぞり入力のデバッグ記録</string>
+    <string name="settings_stroke_debug_note">アルテのなぞり1回ごとに、軌跡・角・止まり・張り出し・一周と結果を端末内に記録します（直近200件、送信しません。パスワード欄・シークレットでは記録しません）</string>
+    <string name="settings_stroke_debug_open">なぞり入力の記録を見る</string>
+    <string name="settings_stroke_debug_open_note">記録の一覧・軌跡の再生・惜しい角・集計。全削除もここから</string>
+    <string name="stroke_debug_title">なぞり入力の記録</string>
+    <string name="stroke_debug_subtitle">自分のなぞり方の癖を見返すための記録です（端末内のみ）</string>
+    <string name="stroke_debug_state_on">記録中です。設定の「なぞり入力のデバッグ記録」をオフにすると止まります。</string>
+    <string name="stroke_debug_state_off">記録は止まっています。設定の「なぞり入力のデバッグ記録」をオンにすると記録します。</string>
+    <string name="stroke_debug_summary">集計</string>
+    <string name="stroke_debug_clear">記録をすべて削除</string>
+    <string name="stroke_debug_clear_confirm">なぞり入力の記録をすべて削除しますか？</string>
+    <string name="stroke_debug_list">記録（新しい順、%1$d 件）</string>
+    <string name="stroke_debug_missing">この記録は見つかりません（削除されたか、古いものから消えました）</string>
+    <string name="stroke_debug_play">再生</string>
+    <string name="stroke_debug_play_slow">ゆっくり再生（1/4）</string>
+    <string name="stroke_debug_facts">結果</string>
+    <string name="stroke_debug_timeline">経過（タッチからの時間）</string>
+    <string name="stroke_debug_timeline_empty">角もイベントもありません</string>
+    <string name="stroke_debug_legend_title">図の見方</string>
+    <string name="stroke_debug_legend">・濃い色のセル: 文字になったセル（黒枠は始点）\n・薄い青のセル: 通っただけのセル\n・線: 青（触れた）→ 赤（離した）。点は100 msごと、数字は秒\n・番号つきの丸: 角として登録された順\n・赤い ×: 角とは認められたが文字にならなかった所（理由は経過に）\n・橙の三角と角度: 惜しい曲がり。曲がってはいるが角の条件（45°以上・十分な長さ）に届かなかった所を、記録した軌跡から推定したもの\n・止K×2 = 止まって2つ、張B = 張り出し、◯G = 一周、◯62％ = 一周に届かず</string>
 
     <string name="arte_help_title">なぞり入力（単語）の使い方</string>
     <string name="arte_help_subtitle">アルテ配列で、1 つの単語を指を離さずに書く方法</string>

@@ -1,6 +1,7 @@
 package org.mozkey.inputmethod.keyboard
 
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
@@ -131,6 +132,12 @@ class WordStrokeEngine(
 
     private val start = cells[origin]
     private val vowelOrigin = start.role == ArteRole.VOWEL
+
+    /**
+     * The debug log's observer (design stroke-debug), or null (the setting off). Only
+     * told what the engine decided; nothing here depends on it.
+     */
+    var observer: StrokeObserver? = null
 
     /** The 12-key area (the union of the cells). */
     private val areaLeft = cells.minOf { it.area.left }
@@ -739,6 +746,7 @@ class WordStrokeEngine(
                 list[index] = e.with(count = maxOf(e.count, visitDwell), rested = true)
                 itemsVersion++
                 if (visitDwell > e.count) registrations++
+                observer?.onEvent(time, StrokeEventKind.REST, current, e.letter, maxOf(e.count, visitDwell))
             }
         } else {
             record(time)
@@ -747,6 +755,7 @@ class WordStrokeEngine(
             visit = e.id
             itemsVersion++
             if (visitDwell > 1) registrations++
+            observer?.onEvent(time, StrokeEventKind.REST, current, e.letter, visitDwell)
         }
     }
 
@@ -775,6 +784,7 @@ class WordStrokeEngine(
                 list[index] = e.with(count = maxOf(e.count, outDwell), rested = true)
                 itemsVersion++
                 if (outDwell > e.count) registrations++
+                observer?.onEvent(time, StrokeEventKind.SPILL, awayCell, e.letter, maxOf(e.count, outDwell))
             }
             return
         }
@@ -793,6 +803,7 @@ class WordStrokeEngine(
         outVisit = e.id
         outDwell = e.count
         itemsVersion++
+        observer?.onEvent(time, StrokeEventKind.SPILL, awayCell, e.letter, e.count)
     }
 
     private fun record(time: Long) {
@@ -854,6 +865,7 @@ class WordStrokeEngine(
             yDeepY = y
             ySegmentX = segmentX
             ySegmentY = segmentY
+            observer?.onEvent(time, StrokeEventKind.Y_ENTER, next, 'y', 1)
         }
     }
 
@@ -888,35 +900,56 @@ class WordStrokeEngine(
         if (w >= thresholds.turn) {
             val cornerX = pivotX
             val cornerY = pivotY
+            // For the debug log only (null observer: not computed).
+            val bend = if (observer != null) bendDeg(wx / w * headingX + wy / w * headingY) else 0f
             segmentX = cornerX
             segmentY = cornerY
             pivotX = x
             pivotY = y
             headingX = wx / w
             headingY = wy / w
-            corner(cornerX, cornerY, time)
+            corner(cornerX, cornerY, time, bend)
         }
     }
 
-    /** A corner at ([px], [py]): registers the cell there (cell-wide, decision 12). */
-    private fun corner(px: Float, py: Float, time: Long) {
-        if (plain || !leftOrigin) return
+    /**
+     * A corner at ([px], [py]): registers the cell there (cell-wide, decision 12).
+     * [bend] (degrees) is only told to the [observer].
+     */
+    private fun corner(px: Float, py: Float, time: Long, bend: Float) {
+        if (plain || !leftOrigin) {
+            observer?.onCorner(time, px, py, bend, pivotCell(px, py), CornerOutcome.ON_START_KEY)
+            return
+        }
         val cell = pivotCell(px, py)
-        if (cell < 0) return
+        if (cell < 0) {
+            observer?.onCorner(time, px, py, bend, cell, CornerOutcome.NO_CELL)
+            return
+        }
         // The turn at the end of the first letter's flick (K → G, which on narrow keys
         // reaches into H, then on to a vowel) is no letter: the cell next to the key in
         // the flick's direction is always a consonant, and "gh", "jt" … spell nothing.
-        if (list.size == 1 && latchedFlick >= 0 && cell == latchNeighbor()) return
+        if (list.size == 1 && latchedFlick >= 0 && cell == latchNeighbor()) {
+            observer?.onCorner(time, px, py, bend, cell, CornerOutcome.LATCH_TURN)
+            return
+        }
         // After a loop (W3), a corner in its box is the end of the loop, not a letter
         // (a loop drawn over the edge of the cell must not register the cell next to it).
-        if (loopBoxCell >= 0 && cell != loopBoxCell && loopBoxDistance(px, py) <= StrokeEngine.NOISE_DP * thresholds.density) return
+        if (loopBoxCell >= 0 && cell != loopBoxCell && loopBoxDistance(px, py) <= StrokeEngine.NOISE_DP * thresholds.density) {
+            observer?.onCorner(time, px, py, bend, cell, CornerOutcome.LOOP_BOX)
+            return
+        }
         if (isRepeat(list, cell)) {
             if (cell == current && visit < 0) visit = list.last().id
+            observer?.onCorner(time, px, py, bend, cell, CornerOutcome.SAME_CELL)
             return
         }
         val visitIndex = list.indexOfFirst { it.id == visit }
         // The visit already has its letter (a Y on entry, a rest): kept, max rule.
-        if (cell == current && visitIndex >= 0) return
+        if (cell == current && visitIndex >= 0) {
+            observer?.onCorner(time, px, py, bend, cell, CornerOutcome.VISIT_HAS_LETTER)
+            return
+        }
         record(time)
         val e = Element(nextId++, cell, cells[cell].letter, 1, false)
         if (cell == current) {
@@ -930,6 +963,7 @@ class WordStrokeEngine(
         }
         itemsVersion++
         registrations++
+        observer?.onCorner(time, px, py, bend, cell, CornerOutcome.REGISTERED)
     }
 
     /** The cell holding a pivot: inside a cell grown by its exit margin (the deepest), or -1. */
@@ -986,6 +1020,7 @@ class WordStrokeEngine(
             list.removeAt(index)
             if (visit == dropped) visit = -1
             itemsVersion++
+            observer?.onEvent(time, StrokeEventKind.Y_DROP, yCell, 'y', 0)
         }
     }
 
@@ -1115,6 +1150,7 @@ class WordStrokeEngine(
             }
             itemsVersion++
             registrations++
+            observer?.onEvent(time, StrokeEventKind.SPILL, cell, letter, e.count)
         }
         if (current == cell) {
             if (isRepeat(list, cell)) {
@@ -1332,6 +1368,7 @@ class WordStrokeEngine(
         itemsVersion++
         registrations++
         loopClosedAt = time
+        observer?.onEvent(time, StrokeEventKind.LOOP, cell, e.letter, e.count)
         if (!leftOrigin || (cell == origin && items.size == 1)) {
             // The first letter looped on its key: as its latched flick (K → right = G).
             latchedFlick = loopSides[cell]
@@ -1492,6 +1529,9 @@ class WordStrokeEngine(
 
         /** The loop tracking keeps this many resampled points (240 dp of path: more than any loop). */
         private const val LOOP_MAX_NODES = 80
+
+        /** The angle (degrees) whose cosine is [cos] (clamped): the bend of a corner, for the debug log. */
+        internal fun bendDeg(cos: Float): Float = Math.toDegrees(acos(cos.coerceIn(-1f, 1f).toDouble())).toFloat()
     }
 
     /**

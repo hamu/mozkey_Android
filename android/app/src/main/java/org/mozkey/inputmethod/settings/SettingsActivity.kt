@@ -85,6 +85,16 @@ class SettingsActivity : Activity() {
         val arteHelpRow = ui.actionRow(getString(R.string.settings_arte_help), getString(R.string.settings_arte_help_note)) {
             startActivity(Intent(this, ArteWordHelpActivity::class.java))
         }
+        // なぞり入力のデバッグ記録 (design stroke-debug): both stroke modes; off by default.
+        val strokeDebugRow = ui.toggleRow(
+            getString(R.string.settings_stroke_debug), getString(R.string.settings_stroke_debug_note),
+            prefs.strokeDebug,
+        ) { prefs.strokeDebug = it }
+        val strokeDebugOpenRow = ui.actionRow(
+            getString(R.string.settings_stroke_debug_open), getString(R.string.settings_stroke_debug_open_note),
+        ) {
+            startActivity(Intent(this, StrokeDebugActivity::class.java))
+        }
         // The turn flick rows act on the 12-key kana flick keys only: greyed out with
         // the other kana layouts (owner's decision 12), and the trim / digit rows also
         // while the turn flick is off. The trim row is active on アルテ as well, with the
@@ -124,6 +134,8 @@ class SettingsActivity : Activity() {
                 kanaLayoutRow,
                 arteStrokeRow,
                 arteHelpRow,
+                strokeDebugRow,
+                strokeDebugOpenRow,
                 ui.toggleRow(
                     getString(R.string.settings_alphabet_flick), getString(R.string.settings_alphabet_flick_note),
                     prefs.alphabetLayout == AlphabetLayout.FLICK,

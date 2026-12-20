@@ -45,9 +45,11 @@ import org.mozkey.inputmethod.keyboard.KeyboardMode
 import org.mozkey.inputmethod.keyboard.KeyboardView
 import org.mozkey.inputmethod.keyboard.LatinVariants
 import org.mozkey.inputmethod.keyboard.LatinWordTracker
+import org.mozkey.inputmethod.keyboard.StrokeRecord
 import org.mozkey.inputmethod.keyboard.Theme
 import org.mozkey.inputmethod.settings.ArteStrokeMode
 import org.mozkey.inputmethod.settings.Prefs
+import org.mozkey.inputmethod.settings.StrokeDebugLog
 import org.mozkey.inputmethod.zenz.ZenzManager
 import java.io.File
 
@@ -148,6 +150,9 @@ class MozkeyInputMethodService :
 
     /** The アルテ strokes a ⌫ flick can erase whole (design §22). */
     private val strokeErase = StrokeEraseState()
+
+    /** なぞり入力のデバッグ記録 (design stroke-debug): each record goes to the app's own file. */
+    private val strokeRecordSink: (StrokeRecord) -> Unit = { StrokeDebugLog.append(this, it) }
 
     private val isKanaMode: Boolean
         get() = mode.isKana
@@ -277,6 +282,7 @@ class MozkeyInputMethodService :
         keyboardView = keyboard
         candidateBar = bar
         dockViews = arrayOf(spaceLeft, panel, spaceRight)
+        applyStrokeDebug()
         applyDock()
         updateKeyboard()
         return root
@@ -313,6 +319,7 @@ class MozkeyInputMethodService :
             variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
         fieldIncognito = info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
         fieldAllowsTextRewrite = !fieldIsPassword && info.inputType != InputType.TYPE_NULL
+        applyStrokeDebug()
         resetLatinWord()
         cursorExpectation.sync(info.initialSelStart, info.initialSelEnd)
 
@@ -478,8 +485,24 @@ class MozkeyInputMethodService :
                 if (prefs.zenz && prefs.liveConversion) maybeLoadZenz() else releaseZenz()
                 applyConfig()
             }
+            Prefs.KEY_STROKE_DEBUG -> applyStrokeDebug()
+            Prefs.KEY_INCOGNITO -> {
+                applyConfig()
+                applyStrokeDebug()
+            }
             else -> applyConfig()
         }
+    }
+
+    /**
+     * なぞり入力のデバッグ記録 (design stroke-debug): the keyboard records the アルテ strokes
+     * only while the setting is on, and never in a password field, a field that asks
+     * for no personalized learning, or in incognito mode. Off = no recorder at all.
+     */
+    private fun applyStrokeDebug() {
+        val keyboard = keyboardView ?: return
+        val allowed = prefs.strokeDebug && !fieldIsPassword && !fieldIncognito && !prefs.incognito
+        keyboard.strokeRecordSink = if (allowed) strokeRecordSink else null
     }
 
     // ------------------------------------------------------------------- input

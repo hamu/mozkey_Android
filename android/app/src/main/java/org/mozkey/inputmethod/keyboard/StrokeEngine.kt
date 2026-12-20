@@ -141,6 +141,12 @@ class StrokeEngine(
 
     private val start = cells[origin]
 
+    /**
+     * The debug log's observer (design stroke-debug), or null (the setting off). Only
+     * told what the engine decided; nothing here depends on it.
+     */
+    var observer: StrokeObserver? = null
+
     /** The stroke starts on a vowel key (A I U with c X Q v, design §16): strokes only from a latched flick consonant. */
     private val vowelOrigin = start.role == ArteRole.VOWEL
 
@@ -484,10 +490,12 @@ class StrokeEngine(
         // Resting back on the key drops what was registered (crossing it does not).
         if (registered.isNotEmpty() && inCancelZone() && time - restSince >= CANCEL_DWELL_MS) {
             clearElements(time)
+            observer?.onEvent(time, StrokeEventKind.CLEAR, origin, start.letter, 0)
         }
         if (thresholds.dwellRegister && target >= 0 && isTarget(target) &&
             inCore(target, x, y) && time - restSince >= DWELL_MS
         ) {
+            observer?.onEvent(time, StrokeEventKind.REST, target, cells[target].letter, 1)
             register(target, time)
         }
     }
@@ -559,28 +567,62 @@ class StrokeEngine(
         if (w >= thresholds.turn) {
             val cornerX = pivotX
             val cornerY = pivotY
+            // For the debug log only (null observer: not computed).
+            val bend = if (observer != null) WordStrokeEngine.bendDeg(wx / w * headingX + wy / w * headingY) else 0f
             segmentX = cornerX
             segmentY = cornerY
             pivotX = x
             pivotY = y
             headingX = wx / w
             headingY = wy / w
-            corner(cornerX, cornerY, time)
+            corner(cornerX, cornerY, time, bend)
         }
     }
 
-    /** A corner at ([px], [py]): registers the vowel (or N) there, or cancels on the key. */
-    private fun corner(px: Float, py: Float, time: Long) {
-        if (!canStroke) return
+    /**
+     * A corner at ([px], [py]): registers the vowel (or N) there, or cancels on the key.
+     * [bend] (degrees) is only told to the [observer].
+     */
+    private fun corner(px: Float, py: Float, time: Long, bend: Float) {
+        if (!canStroke) {
+            observer?.onCorner(time, px, py, bend, cellAt(px, py), CornerOutcome.ON_START_KEY)
+            return
+        }
         val onKey = inCore(origin, px, py) || (abs(px - downX) < thresholds.flick && abs(py - downY) < thresholds.flick)
         if (onKey && !originOpen()) {
             // Turned back on the key: a deliberate return, the elements are dropped.
+            observer?.onCorner(
+                time, px, py, bend, origin,
+                if (registered.isEmpty()) CornerOutcome.ON_START_KEY else CornerOutcome.CLEARED,
+            )
             clearElements(time)
             return
         }
         // Y is registered on entry, not by corners.
         val cell = cells.indices.firstOrNull { cells[it].role != ArteRole.Y && isTarget(it) && inCore(it, px, py) }
-        if (cell != null) register(cell, time)
+        if (cell != null) {
+            register(cell, time)
+            observer?.onCorner(time, px, py, bend, cell, CornerOutcome.REGISTERED)
+        } else {
+            observer?.let {
+                val at = cellAt(px, py)
+                it.onCorner(time, px, py, bend, at, if (at < 0) CornerOutcome.NO_CELL else CornerOutcome.NOT_TARGET)
+            }
+        }
+    }
+
+    /** The cell whose area holds ([px], [py]), grown by its exit margin (the deepest), or -1 (for the debug log). */
+    private fun cellAt(px: Float, py: Float): Int {
+        var best = -1
+        var bestInset = -Float.MAX_VALUE
+        for (i in cells.indices) {
+            val inset = cells[i].area.inset(px, py)
+            if (inset >= -exitMargin(cells[i]) && inset > bestInset) {
+                best = i
+                bestInset = inset
+            }
+        }
+        return best
     }
 
     private fun register(index: Int, time: Long) {
@@ -630,6 +672,7 @@ class StrokeEngine(
             changes.add(Change(time, target, registered.toList()))
             registered.remove(yCell)
             elementsVersion++
+            observer?.onEvent(time, StrokeEventKind.Y_DROP, yCell, 'y', 0)
         }
     }
 
@@ -663,6 +706,7 @@ class StrokeEngine(
                 yDeepY = y
                 ySegmentX = segmentX
                 ySegmentY = segmentY
+                observer?.onEvent(time, StrokeEventKind.Y_ENTER, next, 'y', 1)
             }
         }
     }

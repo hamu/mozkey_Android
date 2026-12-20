@@ -44,6 +44,16 @@
             android:label="@string/arte_help_title" />
 
         <activity
+            android:name=".settings.StrokeDebugActivity"
+            android:exported="false"
+            android:label="@string/stroke_debug_title" />
+
+        <activity
+            android:name=".settings.StrokeDebugDetailActivity"
+            android:exported="false"
+            android:label="@string/stroke_debug_title" />
+
+        <activity
             android:name=".dictionary.UserDictionaryActivity"
             android:exported="false"
             android:label="@string/dictionary_title"
