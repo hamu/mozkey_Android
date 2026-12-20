@@ -30,6 +30,7 @@ import org.mozc.android.inputmethod.japanese.protobuf.ProtoConfig.Config
 import org.mozkey.inputmethod.engine.CandidateSource
 import org.mozkey.inputmethod.engine.CommitUndoState
 import org.mozkey.inputmethod.engine.Diagnostics
+import org.mozkey.inputmethod.engine.EnterLongPress
 import org.mozkey.inputmethod.engine.MozcEngine
 import org.mozkey.inputmethod.engine.MozcMessages
 import org.mozkey.inputmethod.engine.PhraseHistory
@@ -503,11 +504,24 @@ class MozkeyInputMethodService :
     }
 
     override fun onLongPress(action: KeyAction): Boolean {
-        if (action is KeyAction.Function && action.key == FunctionKey.SWITCH_IME) {
-            getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
-            return true
+        if (action !is KeyAction.Function) return false
+        return when (action.key) {
+            FunctionKey.SWITCH_IME -> {
+                getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+                true
+            }
+            // ⏎ held while composing: every segment left at once (EnterLongPress).
+            // Not composing: not taken, so ⏎ fires on release as a tap would.
+            FunctionKey.ENTER -> when (EnterLongPress.action(hasComposition || inFlight > 0, engine.isReady)) {
+                EnterLongPress.Action.COMMIT_ALL -> {
+                    Diagnostics.commitAllSent.incrementAndGet()
+                    sendSessionCommand(MozcMessages.command(SessionCommand.CommandType.SUBMIT))
+                    true
+                }
+                EnterLongPress.Action.NONE -> false
+            }
+            else -> false
         }
-        return false
     }
 
     private fun onFunctionKey(key: FunctionKey) {

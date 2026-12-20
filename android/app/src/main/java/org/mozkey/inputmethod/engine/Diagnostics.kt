@@ -19,6 +19,9 @@ object Diagnostics {
     val commitUndoSent = AtomicInteger()
     val commitUndoRejected = AtomicInteger()
 
+    /** ⏎ held while composing: SUBMIT sent to commit every segment at once. */
+    val commitAllSent = AtomicInteger()
+
     @Volatile var engineReady = false
     @Volatile var configLiveConversion = false
     @Volatile var configZenz = false

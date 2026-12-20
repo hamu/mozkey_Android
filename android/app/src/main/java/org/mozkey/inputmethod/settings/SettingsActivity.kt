@@ -578,6 +578,7 @@ class SettingsActivity : Activity() {
             append("zenz_applied_outputs=").append(Diagnostics.zenzAppliedOutputs.get()).append('\n')
             append("commit_undo_sent=").append(Diagnostics.commitUndoSent.get()).append('\n')
             append("commit_undo_rejected=").append(Diagnostics.commitUndoRejected.get()).append('\n')
+            append("commit_all_sent=").append(Diagnostics.commitAllSent.get()).append('\n')
             append("--- zenz runtime ---\n")
             append(zenz?.nativeStats()?.ifEmpty { "-" } ?: "-")
         }

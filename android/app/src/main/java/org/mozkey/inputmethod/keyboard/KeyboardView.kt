@@ -39,7 +39,11 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     interface Listener {
         fun onKey(action: KeyAction)
 
-        /** Returns true when the long press was handled and the key must not fire on release. */
+        /**
+         * Called once a release-fired key has been held (not flicked) for [LONG_PRESS_MS].
+         * Returns true when the long press was handled and the key must not fire on
+         * release (felt as a long-press haptic); false leaves the key a plain tap.
+         */
         fun onLongPress(action: KeyAction): Boolean
 
         /**
@@ -246,6 +250,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
         if (touch.direction != -1 || touch.consumed) return@Runnable
         if (listener?.onLongPress(touch.placed.key.action) == true) {
             touch.consumed = true
+            // The long press did something (⏎: everything committed, the IME picker):
+            // felt at once, before the finger lifts. A long press not taken stays silent.
+            if (hapticEnabled) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             invalidate()
         }
     }
