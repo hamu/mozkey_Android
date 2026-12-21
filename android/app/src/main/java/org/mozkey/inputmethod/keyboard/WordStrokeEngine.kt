@@ -69,7 +69,9 @@ import kotlin.math.min
  *    c X Q v. Lifted outside instead, the rules above stay: the cancel at
  *    [CANCEL_DISTANCE_FACTOR], short of it the overshoot. Not for the first letter's
  *    own flick out of the key (K → up = F is the latch) nor for the bottom row's
- *    punctuation (no letter below the keys).
+ *    punctuation (no letter below the keys). But a vowel key's own c X Q v taken out of
+ *    the 12 keys and back onto the key ends its visit as a spilled one does: the vowel
+ *    is a new letter there (A → up, out and back → A = "xa" ぁ; [headFlickBack]).
  *  - Resting out there (§19.7): far enough out, a rest counts the flick letter by the
  *    rest schedule (there on arrival, fixed at [WORD_STOP_MS], 2 at 250 ms, 3 at 750,
  *    then every 250): らっぱ = R → A → H, up, rest there (p, 250 ms: pp), → A. Coming
@@ -1101,6 +1103,8 @@ class WordStrokeEngine(
         if (out <= 0f) {
             if (away && !awayLooped && awayDepth >= spillDistance && spillAllowed()) {
                 spillLetter(awayCell, awaySide)?.let { spill(awayCell, awaySide, it, time) }
+            } else if (away && !awayLooped && headFlickBack(x, y)) {
+                backFromTheHeadFlick(time)
             }
             away = false
             awayLooped = false
@@ -1120,6 +1124,35 @@ class WordStrokeEngine(
             awayDepth = maxOf(awayDepth, out)
             awaySide = sideOf(x, y)
         }
+    }
+
+    /**
+     * The first letter's own flick out of a vowel key and back onto that key (design
+     * §23): A → up = X out of the 12 keys, back to A = "xa" (ぁ); A → left = c → A = "ca",
+     * I → Q → I = "qi", U → v → U = "vu". The latched flick (c X Q v, all facing the
+     * outside) is the letter already, so this is no spill ([spillAllowed] is false); only
+     * the visit ends, as after a spilled c X Q v (かぁ): back in the key's core, the vowel
+     * is a new letter. The finger must have left the key itself (past its exit margin,
+     * on the latched side) and come back to it: a flick that stays in the key's hold is
+     * the plain flick consonant as before ("x"), and so is a vowel key's flick on to
+     * another cell (A → X → I = "xi"). Not for Y's L (Y is no vowel: L → Y is one visit,
+     * as S → Y → L → Y; "ly" has no kana) nor the consonant keys (K → F → K = "f").
+     */
+    private fun headFlickBack(x: Float, y: Float): Boolean =
+        vowelOrigin && !plain && list.size == 1 && latchedFlick >= 0 &&
+            awayCell == origin && awaySide == latchedFlick && spillLetter(origin, latchedFlick) != null &&
+            awayDepth > exitMargin(start) && current == origin && visit == list[0].id && inHold(origin, x, y)
+
+    /** [headFlickBack]: the visit of the key ends; [updateCurrent] makes the next one on reaching its core. */
+    private fun backFromTheHeadFlick(time: Long) {
+        record(time)
+        current = -1
+        visit = -1
+        visitDwell = 0
+        resetRest(time)
+        restX = x
+        restY = y
+        observer?.onEvent(time, StrokeEventKind.SPILL, origin, list[0].letter, list[0].count)
     }
 
     /** As [cancelAt]: only after the stroke went to another cell or registered a letter (not the first letter's own flick). */

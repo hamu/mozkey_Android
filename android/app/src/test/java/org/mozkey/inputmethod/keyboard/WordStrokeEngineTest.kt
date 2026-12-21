@@ -762,6 +762,70 @@ class WordStrokeEngineTest {
         }
     }
 
+    /**
+     * A vowel key's own c X Q v taken out of the 12 keys and back onto the key (design
+     * §23, the owner's log of 2026-12-21: A → up = X → back to A sent only "x"): the
+     * vowel is a new letter there, as after a spilled c X Q v (かぁ). From just past the
+     * key's exit margin to past the cancel distance (the release is back on the key).
+     */
+    @Test
+    fun aVowelKeysFlickOutAndBackAddsTheVowel() {
+        // key, side, result
+        val cases = listOf(
+            Triple("A", Key.UP, "xa"), // ぁ
+            Triple("A", Key.LEFT, "ca"), // か
+            Triple("I", Key.LEFT, "qi"), // くぃ
+            Triple("U", Key.LEFT, "vu"), // ゔ
+        )
+        for (g in both) {
+            for (depth in listOf(0.15f, 0.25f, 0.4f, 0.7f)) {
+                for ((key, side, expected) in cases) {
+                    val w = Word(g, key).out(key, side, depth)
+                    assertEquals("$g $depth $key $side", expected[0].toString(), w.engine.romaji())
+                    assertEquals("$g $depth $key $side", expected, w.path(key).up())
+                }
+            }
+            assertEquals("$g", "ぁ", RomajiComposer.compose(Word(g, "A").out("A", Key.UP).path("A").up()))
+            // A rest back on the key counts the vowel (xaa), and the word goes on from it (ぁき).
+            assertEquals("$g", "xaa", Word(g, "A").out("A", Key.UP).path("A").rest(two).up())
+            assertEquals("$g", "xaki", Word(g, "A").out("A", Key.UP).path("AKI").up())
+            // Twice: the turn in A registers a, the second X is W2's spill (かぁ), so ぁぁ.
+            assertEquals("$g", "xaxa", Word(g, "A").out("A", Key.UP).path("A").out("A", Key.UP).path("A").up())
+        }
+    }
+
+    /**
+     * What [aVowelKeysFlickOutAndBackAddsTheVowel] leaves as it was: the flick
+     * consonant alone or on to another cell, Y's L and the consonant keys' flicks back
+     * on the key (one visit, as W2's spills there), going back to the key the stroke
+     * started on (decision 6), and かぁ.
+     */
+    @Test
+    fun theFlickBackOnTheKeyChangesNothingElse() {
+        for (g in both) {
+            // The vowel key's flick consonant, lifted on or past the key, or on to I.
+            assertEquals("$g", "x", Word(g, "A").by(0f, -30f).up())
+            assertEquals("$g", "x", Word(g, "A").out("A", Key.UP, 0.4f).up())
+            assertEquals("$g", "xi", Word(g, "A").by(0f, -30f).path("I").up())
+            assertEquals("$g", "xi", Word(g, "A").out("A", Key.UP, 0.4f).path("I").up())
+            assertEquals("$g", "qa", Word(g, "I").by(-30f, 0f).path("A").up())
+            // Y's L back on Y: one visit ("ly" has no kana), then A = la (as S → Y → L → Y → A = sla).
+            assertEquals("$g", "l", Word(g, "Y").out("Y", Key.LEFT).path("Y").up())
+            assertEquals("$g", "la", Word(g, "Y").out("Y", Key.LEFT).path("YA").up())
+            // The consonant keys' flicks out and back on the key (F, P, W, D): the flick consonant alone.
+            assertEquals("$g", "f", Word(g, "K").out("K", Key.UP).path("K").up())
+            assertEquals("$g", "p", Word(g, "H").out("H", Key.UP).path("H").up())
+            assertEquals("$g", "w", Word(g, "R").out("R", Key.RIGHT).path("R").up())
+            assertEquals("$g", "fa", Word(g, "K").out("K", Key.UP).path("KA").up())
+            // Back on the key it started on (decision 6).
+            assertEquals("$g", "ko", word(g, "K", "OK"))
+            assertEquals("$g", "aka", word(g, "A", "KA"))
+            assertEquals("$g", "koko", word(g, "K", "OKO"))
+            // かぁ (W2, not the first letter's flick).
+            assertEquals("$g", "kaxa", Word(g, "K").path("A").out("A", Key.UP).path("A").up())
+        }
+    }
+
     /** Below the keys there is no letter (the bottom row's flicks there are symbols); plain flicks never spill. */
     @Test
     fun noSpillBelowOrOnPlainFlicks() {
