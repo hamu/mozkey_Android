@@ -26,6 +26,11 @@
     <string name="settings_arte_stroke_note">音節: 1 回のなぞりで 1 音節（K→Y→O→U で「きょう」）。単語: 単語をまるごと一筆書き（K→Y→O→U→T→O で「きょうと」）。曲がった所のキーが入り、まっすぐ通過したキーは入りません。止まって待つと文字が増え、外へはみ出して戻るとフリックの文字、キーの中で小さく円を描くと G・z・M・J が入ります。詳しくは下の「なぞり入力（単語）の使い方」を見てください。大きく外で離すと取り消し、書いた直後に ⌫ を左へはらうとなぞり 1 回分をまるごと消します。かな配列がアルテのときのみ有効です。</string>
     <string name="settings_arte_stroke_syllable">音節</string>
     <string name="settings_arte_stroke_word">単語</string>
+    <string name="settings_word_dwell_second">止まり連打: 2つ目までの待ち %1$d ms</string>
+    <string name="settings_word_dwell_second_note">単語のなぞりでキーの上に止まってから、同じ文字が 2 つになるまでの時間（標準 250 ms）。4 つ目以降も 1 つごとにこの間隔です。ちょっと手が止まっただけで増えてしまうときは長くします。はみ出した所で止まったときも同じです。</string>
+    <string name="settings_word_dwell_third">止まり連打: 3つ目までの待ち %1$d ms</string>
+    <string name="settings_word_dwell_third_note">2 つ目が入ってから 3 つ目になるまでの時間（標準 500 ms）。</string>
+    <string name="settings_word_dwell_reset">標準に戻す</string>
     <string name="settings_arte_help">なぞり入力（単語）の使い方</string>
     <string name="settings_arte_help_note">曲がる・止まる・はみ出す・円を描く・取り消し・⌫ でまるごと消すを、動く図で説明します</string>
     <string name="settings_stroke_debug">なぞり入力のデバッグ記録</string>
@@ -58,7 +63,7 @@
     <string name="arte_help_corner_kyouto">きょうと: K→Y→O→U→T→O。途中で通る N や E は、まっすぐ通り過ぎるので入りません。</string>
 
     <string name="arte_help_rest_title">2. 止まって待つと、同じ文字が続く</string>
-    <string name="arte_help_rest_text">キーの上で指を止めると、その文字が増えます。着いた時点で 1 つ、少し待つと（約 0.25 秒）2 つ、3 つ目はもう少し長く（約 0.75 秒）待ちます。増えるたびに軽く振動します。「っ」や「ん」、まっすぐ通るキーを入れたいときに使います。</string>
+    <string name="arte_help_rest_text">キーの上で指を止めると、その文字が増えます。着いた時点で 1 つ、少し待つと（いまの設定で約 %1$s 秒）2 つ、3 つ目はもう少し長く（約 %2$s 秒）待ちます。増えるたびに軽く振動します。「っ」や「ん」、まっすぐ通るキーを入れたいときに使います。待ち時間は設定の「止まり連打」で変えられます（下の動く図は標準の 0.25 秒・0.75 秒です）。</string>
     <string name="arte_help_rest_konnichiwa">こんにちは: N で長めに止まって N を 3 つ（んに）。</string>
     <string name="arte_help_rest_kitte">きって: T で少し止まって T を 2 つ（って）。</string>
 

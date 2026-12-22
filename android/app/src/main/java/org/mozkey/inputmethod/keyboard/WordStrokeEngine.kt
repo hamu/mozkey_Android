@@ -37,7 +37,8 @@ import kotlin.math.min
  *    in a cell, the cell counts. The 1st letter is there on arrival (the cell under
  *    the finger is the release cell); it is fixed [WORD_STOP_MS] after the stop (so a
  *    cell on a straight line stays a letter), then 250 ms after the stop makes 2, 500
- *    more makes 3, and every 250 more one more ([dwellUntil], §18.7: the 3rd waits).
+ *    more makes 3, and every 250 more one more ([DwellTiming], §18.7: the 3rd waits;
+ *    the 250 and 500 are settings, §24, the default given here).
  *    The count of a visit is max(automatic, rested): automatic is 1 for a corner or
  *    the release cell.
  *    きゅう = K → Y → U, rest on U until 2; がっこう = G … K (rest: 2) → O → U; けんさ =
@@ -74,7 +75,7 @@ import kotlin.math.min
  *    is a new letter there (A → up, out and back → A = "xa" ぁ; [headFlickBack]).
  *  - Resting out there (§19.7): far enough out, a rest counts the flick letter by the
  *    rest schedule (there on arrival, fixed at [WORD_STOP_MS], 2 at 250 ms, 3 at 750,
- *    then every 250): らっぱ = R → A → H, up, rest there (p, 250 ms: pp), → A. Coming
+ *    then every 250 by default: the same [timing] as on a cell): らっぱ = R → A → H, up, rest there (p, 250 ms: pp), → A. Coming
  *    back adds none of its own; a rest back on the cell goes on counting. Lifted out
  *    there the cancel / overshoot rules stay (the cancel always works).
  *
@@ -94,6 +95,8 @@ class WordStrokeEngine(
     private val cells: List<StrokeEngine.Cell>,
     private val origin: Int,
     private val thresholds: StrokeEngine.Thresholds,
+    /** The rest schedule (the settings 「止まり連打の待ち時間」). */
+    val timing: DwellTiming = DwellTiming.DEFAULT,
 ) {
 
     /**
@@ -720,11 +723,15 @@ class WordStrokeEngine(
     private fun restSum(k: Int): Long {
         val base = dwell() - restCounted
         var t = 0L
-        for (j in 1..k) t += dwellInterval(base + j)
+        for (j in 1..k) t += timing.interval(base + j)
         return t
     }
 
-    /** When the [k]-th count of the current rest is made: [restSum], but not before the stop is sure. */
+    /**
+     * When the [k]-th count of the current rest is made: [restSum], but not before the
+     * stop is sure (with the 2nd interval at its shortest, [WORD_STOP_MS], counts 1 and 2
+     * fall due together and one [checkTimeouts] makes both, the 2nd with its feedback).
+     */
     private fun restDeadline(k: Int): Long = maxOf(restSum(k), WORD_STOP_MS)
 
     /**
@@ -1521,29 +1528,19 @@ class WordStrokeEngine(
         private const val Y_VOWELS = "auo"
 
         /**
-         * The rest intervals of one visit (design §17.2.3, §18.7), counted from the stop
-         * with the 1st letter already there (the owner's picture of 2026-12-19: こんにちは
-         * = K-O-N, 250 ms, N, 500 ms, N-I …): [i] is the time before the visit's
-         * count becomes i + 2; the last value repeats. The 2nd letter comes quickly
-         * (がっこう, きゅう), the 3rd waits longer (three of the same letter are rare:
-         * time to lift or move on), from the 4th on it is quick again (meant). Tune here.
-         */
-        private val WORD_DWELL_INTERVALS_MS = longArrayOf(250L, 500L, 250L)
-
-        /**
          * A finger within [StrokeEngine.REST_RADIUS_DP] this long has stopped (not just
          * passing slowly): the 1st count is fixed then, so a cell on a straight line
-         * (けんさ: E → N → S) stays a letter. Below the 2nd interval, so it never delays
-         * the 2nd count.
+         * (けんさ: E → N → S) stays a letter. Not a setting. It is the shortest 2nd
+         * interval ([DwellTiming.MIN_SECOND_MS]), so it never delays the 2nd count; at
+         * that shortest setting the 1st is fixed and the 2nd made at the same moment.
          */
         const val WORD_STOP_MS = 150L
 
-        /** The rest time before a visit's count becomes [count] (1, 2, …); 0 for the 1st (there on arrival). */
-        fun dwellInterval(count: Int): Long =
-            if (count <= 1) 0L else WORD_DWELL_INTERVALS_MS[(count - 2).coerceAtMost(WORD_DWELL_INTERVALS_MS.size - 1)]
+        /** The rest time before a visit's count becomes [count] with the default timing ([DwellTiming.interval]). */
+        fun dwellInterval(count: Int): Long = DwellTiming.DEFAULT.interval(count)
 
-        /** The rest time from stopping in a cell until its count is [count] (1: [WORD_STOP_MS], 2: 250, 3: 750, 4: 1000 …). */
-        fun dwellUntil(count: Int): Long = maxOf((1..count).sumOf { dwellInterval(it) }, WORD_STOP_MS)
+        /** The rest time from the stop until the count is [count] with the default timing (1: 150, 2: 250, 3: 750, 4: 1000 …). */
+        fun dwellUntil(count: Int): Long = DwellTiming.DEFAULT.until(count)
 
         /** Released this many cell widths (about half a function key) outside the 12 keys: cancelled. */
         const val CANCEL_DISTANCE_FACTOR = 0.5f
@@ -1565,6 +1562,58 @@ class WordStrokeEngine(
 
         /** The angle (degrees) whose cosine is [cos] (clamped): the bend of a corner, for the debug log. */
         internal fun bendDeg(cos: Float): Float = Math.toDegrees(acos(cos.coerceIn(-1f, 1f).toDouble())).toFloat()
+    }
+
+    /**
+     * The rest schedule of one visit (design §17.2.3, §18.7, §24), counted from the stop
+     * with the 1st letter already there (the owner's picture of 2026-12-19: こんにちは
+     * = K-O-N, 250 ms, N, 500 ms, N-I …). The 2nd letter comes after [secondMs] (quick:
+     * がっこう, きゅう), the 3rd [thirdMs] later (it waits: three of the same letter are
+     * rare, time to lift or move on), and from the 4th on every [secondMs] again (quick,
+     * meant; it follows the 2nd so a slower setting slows the whole run, owner's
+     * request of 2026-12-22). Both are settings (「止まり連打の待ち時間」), kept within
+     * their ranges here, so an out-of-range stored value can never break the schedule.
+     * The same schedule counts the rest on a cell and the rest out of the 12 keys (W2).
+     */
+    class DwellTiming(secondMs: Long = DEFAULT_SECOND_MS, thirdMs: Long = DEFAULT_THIRD_MS) {
+        val secondMs: Long = secondMs.coerceIn(MIN_SECOND_MS, MAX_SECOND_MS)
+        val thirdMs: Long = thirdMs.coerceIn(MIN_THIRD_MS, MAX_THIRD_MS)
+
+        /** The rest time before a visit's count becomes [count] (1, 2, …); 0 for the 1st (there on arrival). */
+        fun interval(count: Int): Long = when {
+            count <= 1 -> 0L
+            count == 3 -> thirdMs
+            else -> secondMs
+        }
+
+        /**
+         * The rest time from the stop until the count is [count]: the intervals summed,
+         * but never before the stop is sure ([WORD_STOP_MS], the 1st count's time).
+         */
+        fun until(count: Int): Long = maxOf((1..count).sumOf { interval(it) }, WordStrokeEngine.WORD_STOP_MS)
+
+        override fun equals(other: Any?): Boolean =
+            other is DwellTiming && other.secondMs == secondMs && other.thirdMs == thirdMs
+
+        override fun hashCode(): Int = (secondMs * 31 + thirdMs).toInt()
+
+        override fun toString(): String = "DwellTiming($secondMs, $thirdMs)"
+
+        companion object {
+            const val DEFAULT_SECOND_MS = 250L
+            const val DEFAULT_THIRD_MS = 500L
+
+            /** No shorter than the stop: the 2nd count can never come before the 1st is fixed. */
+            const val MIN_SECOND_MS = WordStrokeEngine.WORD_STOP_MS
+            const val MAX_SECOND_MS = 600L
+            const val MIN_THIRD_MS = 250L
+            const val MAX_THIRD_MS = 1000L
+
+            /** The settings' sliders move in steps of this. */
+            const val STEP_MS = 50L
+
+            val DEFAULT = DwellTiming()
+        }
     }
 
     /**

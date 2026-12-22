@@ -52,7 +52,10 @@ class WordStrokeEngineTest {
     }
 
     /** A touch being drawn: straight lines in [step] px steps, 8 ms apart. */
-    private class Word(val grid: Grid, key: String, flick: Float = 18f, dx: Float = 0f, dy: Float = 0f) {
+    private class Word(
+        val grid: Grid, key: String, flick: Float = 18f, dx: Float = 0f, dy: Float = 0f,
+        timing: WordStrokeEngine.DwellTiming = WordStrokeEngine.DwellTiming.DEFAULT,
+    ) {
         val engine: WordStrokeEngine
         var x: Float
         var y: Float
@@ -60,7 +63,7 @@ class WordStrokeEngineTest {
 
         init {
             val origin = grid.index(key)
-            engine = WordStrokeEngine(grid.cells, origin, StrokeEngine.Thresholds(flick, 1f))
+            engine = WordStrokeEngine(grid.cells, origin, StrokeEngine.Thresholds(flick, 1f), timing)
             x = grid.cells[origin].centerX + dx
             y = grid.cells[origin].centerY + dy
             engine.down(x, y, time)
@@ -416,6 +419,144 @@ class WordStrokeEngineTest {
             }
             assertEquals("$g", "kyuuu", Word(g, "K").path("YU").rest(three).up())
             assertEquals("$g", "kyuuuu", Word(g, "K").path("YU").rest(WordStrokeEngine.dwellUntil(4) + 20).up())
+        }
+    }
+
+    // ------------------------------------- 止まり連打の待ち時間 (settings, design §24)
+
+    /** When the registrations (buzzes) and the registered letters change, from the stop, over [ms]. */
+    private fun restTimeline(w: Word, ms: Int): Pair<List<Long>, List<Long>> {
+        val stop = w.stop()
+        val buzzes = ArrayList<Long>()
+        val letters = ArrayList<Long>()
+        var seen = w.engine.registrations
+        var word = w.engine.registeredRomaji()
+        repeat(ms) {
+            w.rest(1)
+            if (w.engine.registrations != seen) {
+                seen = w.engine.registrations
+                buzzes.add(w.time - stop)
+            }
+            if (w.engine.registeredRomaji() != word) {
+                word = w.engine.registeredRomaji()
+                letters.add(w.time - stop)
+            }
+        }
+        return buzzes to letters
+    }
+
+    @Test
+    fun dwellTimingDefaultIsTheOldSchedule() {
+        val d = WordStrokeEngine.DwellTiming()
+        assertEquals(WordStrokeEngine.DwellTiming.DEFAULT, d)
+        assertEquals(250L, d.secondMs)
+        assertEquals(500L, d.thirdMs)
+        assertEquals(listOf(0L, 250L, 500L, 250L, 250L), (1..5).map { d.interval(it) })
+        assertEquals(listOf(150L, 250L, 750L, 1000L, 1250L), (1..5).map { d.until(it) })
+        // The companion helpers the other tests use are the default timing.
+        assertEquals((1..6).map { d.until(it) }, (1..6).map { WordStrokeEngine.dwellUntil(it) })
+        // An engine made without a timing takes the default (what the settings' reset gives).
+        assertEquals(WordStrokeEngine.DwellTiming.DEFAULT, Word(standard, "K").engine.timing)
+    }
+
+    /** The ranges (2nd 150–600, 3rd 250–1000 ms): the ends are kept, anything past them clamped. */
+    @Test
+    fun dwellTimingIsKeptWithinItsRanges() {
+        val low = WordStrokeEngine.DwellTiming(150L, 250L)
+        assertEquals(150L, low.secondMs)
+        assertEquals(250L, low.thirdMs)
+        val high = WordStrokeEngine.DwellTiming(600L, 1000L)
+        assertEquals(600L, high.secondMs)
+        assertEquals(1000L, high.thirdMs)
+        assertEquals(low, WordStrokeEngine.DwellTiming(100L, 0L))
+        assertEquals(low, WordStrokeEngine.DwellTiming(-5L, -5L))
+        assertEquals(high, WordStrokeEngine.DwellTiming(601L, 5000L))
+        // The 2nd can never be set below the stop: it never comes before the 1st is fixed.
+        assertEquals(WordStrokeEngine.WORD_STOP_MS, WordStrokeEngine.DwellTiming.MIN_SECOND_MS)
+        // The 4th on follow the 2nd setting.
+        assertEquals(listOf(0L, 600L, 1000L, 600L, 600L), (1..5).map { high.interval(it) })
+        assertEquals(listOf(150L, 600L, 1600L, 2200L, 2800L), (1..5).map { high.until(it) })
+    }
+
+    /** A slower setting (400 / 800 ms): the 2nd at 400, the 3rd at 1200, then every 400. */
+    @Test
+    fun theRestScheduleFollowsTheSetting() {
+        val slow = WordStrokeEngine.DwellTiming(400L, 800L)
+        for (g in both) {
+            val (buzzes, letters) = restTimeline(Word(g, "K", timing = slow).path("YU"), 2100)
+            assertEquals("$g", listOf(400L, 1200L, 1600L, 2000L), buzzes)
+            // The 1st is still fixed at the stop (150 ms), not moved by the setting.
+            assertEquals("$g", listOf(150L, 400L, 1200L, 1600L, 2000L), letters)
+            // A hand that stops a moment (270 ms) doubles the letter by default, not here.
+            // (Lifted 100 ms after the tick, as the other tests: the counts made by the
+            // tick stay; the rest may have begun up to 16 ms before the path's end.)
+            assertEquals("$g", "kyuu", Word(g, "K").path("YU").rest(270).up())
+            assertEquals("$g", "kyu", Word(g, "K", timing = slow).path("YU").rest(270).up())
+            assertEquals("$g", "kyuu", Word(g, "K", timing = slow).path("YU").rest(420).up())
+            assertEquals("$g", "kyuu", Word(g, "K", timing = slow).path("YU").rest(1050).up())
+            assertEquals("$g", "kyuuu", Word(g, "K", timing = slow).path("YU").rest(1220).up())
+            // In the middle of a word as well (がっこう's kk, こんにちは's nn).
+            assertEquals("$g", "konitiha", Word(g, "K", timing = slow).path("ON").rest(300).path("ITIHA").up())
+            assertEquals("$g", "konnitiha", Word(g, "K", timing = slow).path("ON").rest(450).path("ITIHA").up())
+        }
+    }
+
+    /** The guide's ring and the view's timer follow the setting too. */
+    @Test
+    fun ringAndDeadlineFollowTheSetting() {
+        val slow = WordStrokeEngine.DwellTiming(400L, 800L)
+        val w = Word(standard, "K", timing = slow).path("YU")
+        val stop = w.stop()
+        w.restUntil(stop + 200)
+        assertEquals(0.5f, w.engine.restProgress(w.time), 0.001f)
+        assertEquals(stop + 400, w.engine.nextDeadline())
+        w.restUntil(stop + 400)
+        assertEquals(stop + 1200, w.engine.nextDeadline())
+        w.restUntil(stop + 800)
+        assertEquals(0.5f, w.engine.restProgress(w.time), 0.001f)
+    }
+
+    /**
+     * The shortest 2nd (150 ms = WORD_STOP_MS): at the stop the 1st is fixed and the 2nd
+     * made together, with one buzz; a value below the range acts the same.
+     */
+    @Test
+    fun theShortestSecondComesWithTheStop() {
+        for (timing in listOf(WordStrokeEngine.DwellTiming(150L, 250L), WordStrokeEngine.DwellTiming(50L, 250L))) {
+            for (g in both) {
+                val (buzzes, letters) = restTimeline(Word(g, "K", timing = timing).path("YU"), 900)
+                assertEquals("$g $timing", listOf(150L, 400L, 550L, 700L, 850L), buzzes)
+                assertEquals("$g $timing", listOf(150L, 400L, 550L, 700L, 850L), letters)
+                Word(g, "K", timing = timing).path("YU").let { w ->
+                    val stop = w.stop()
+                    w.restUntil(stop + 149)
+                    // The ring runs from the stop to the 2nd: 150 ms here.
+                    assertEquals("$g $timing", 149f / 150f, w.engine.restProgress(w.time), 0.01f)
+                    w.restUntil(stop + 150)
+                    assertEquals("$g $timing", "kyuu", w.engine.registeredRomaji())
+                    assertEquals("$g $timing", stop + 400, w.engine.nextDeadline())
+                }
+                // Moved on before the stop was sure: still crossed, no letter (けさ, not けんさ).
+                Word(g, "K", timing = timing).path("EN").let { w ->
+                    assertEquals("$g $timing", "kesa", w.restUntil(w.stop() + WordStrokeEngine.WORD_STOP_MS - 40).path("SA").up())
+                }
+            }
+        }
+    }
+
+    /** Resting out of the 12 keys (W2, らっぱ) counts by the same setting. */
+    @Test
+    fun restingOutThereFollowsTheSetting() {
+        val slow = WordStrokeEngine.DwellTiming(400L, 800L)
+        for (g in both) {
+            fun rappa(restMs: Long) =
+                Word(g, "R", timing = slow).path("AH").out("H", Key.UP).rest(restMs).path("A").up()
+            assertEquals("$g", "rapa", rappa(300))
+            assertEquals("$g", "rappa", rappa(450))
+            assertEquals("$g", "rappa", rappa(1050))
+            assertEquals("$g", "rapppa", rappa(1250))
+            // The default still doubles it at 300 ms.
+            assertEquals("$g", "rappa", Word(g, "R").path("AH").out("H", Key.UP).rest(300).path("A").up())
         }
     }
 

@@ -107,6 +107,13 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     var arteWordStroke = false
 
     /**
+     * The word strokes' rest schedule (design §24, the settings 「止まり連打の待ち時間」):
+     * on a cell and out of the 12 keys alike. The syllable swipe does not use it. A touch
+     * in progress keeps the schedule it started with.
+     */
+    var wordDwellTiming = WordStrokeEngine.DwellTiming.DEFAULT
+
+    /**
      * What a ⌫ flick to the left would erase whole (the last stroke, "きょうと"), or null
      * when there is nothing to erase that way (design §22, set by the service after every
      * output). Read when ⌫ is pressed: only then does ⌫ follow a flick and show its guide.
@@ -1262,7 +1269,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 val arteCell = arteKeys.indexOf(item)
                 if (arteWordStroke && arteCell >= 0) {
                     val thresholds = StrokeEngine.Thresholds(flickThreshold, dp(1f))
-                    touch.word = WordStrokeEngine(arteCells, arteCell, thresholds).also {
+                    touch.word = WordStrokeEngine(arteCells, arteCell, thresholds, wordDwellTiming).also {
                         it.down(touch.downX, touch.downY, event.eventTime)
                         it.observer = newRecorder(touch, StrokeMode.WORD, arteCell, event.eventTime)
                     }

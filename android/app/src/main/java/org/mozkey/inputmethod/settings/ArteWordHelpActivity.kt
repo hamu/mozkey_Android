@@ -28,8 +28,14 @@ class ArteWordHelpActivity : Activity() {
             R.string.arte_help_corner_title, R.string.arte_help_corner_text,
             ArteWordDemo.KYOUTO to R.string.arte_help_corner_kyouto,
         )
+        // The waits as set now (止まり連打の待ち時間, design §24); the animations keep the default.
+        val timing = Prefs(this).wordDwellTiming
         section(
-            R.string.arte_help_rest_title, R.string.arte_help_rest_text,
+            R.string.arte_help_rest_title,
+            getString(
+                R.string.arte_help_rest_text,
+                dwellSecondsText(timing.until(2)), dwellSecondsText(timing.until(3)),
+            ),
             ArteWordDemo.KONNICHIWA to R.string.arte_help_rest_konnichiwa,
             ArteWordDemo.KITTE to R.string.arte_help_rest_kitte,
         )
@@ -66,7 +72,10 @@ class ArteWordHelpActivity : Activity() {
     }
 
     /** A titled card: the explanation, then each example's animation with its caption. */
-    private fun section(title: Int, text: Int, vararg examples: Pair<ArteWordDemo, Int>) {
+    private fun section(title: Int, text: Int, vararg examples: Pair<ArteWordDemo, Int>) =
+        section(title, getString(text), *examples)
+
+    private fun section(title: Int, text: String, vararg examples: Pair<ArteWordDemo, Int>) {
         content.addView(ui.sectionTitle(getString(title)))
         val rows = ArrayList<View>()
         rows.add(ui.block(note(text)))
@@ -81,5 +90,11 @@ class ArteWordHelpActivity : Activity() {
         content.addView(ui.card(*rows.toTypedArray()))
     }
 
-    private fun note(text: Int) = ui.label(getString(text), 15f).apply { setLineSpacing(ui.dp(3f).toFloat(), 1f) }
+    private fun note(text: Int) = note(getString(text))
+
+    private fun note(text: String) = ui.label(text, 15f).apply { setLineSpacing(ui.dp(3f).toFloat(), 1f) }
 }
+
+/** [ms] as seconds for the help text, without trailing zeros: 250 → "0.25", 400 → "0.4", 1000 → "1". */
+internal fun dwellSecondsText(ms: Long): String =
+    java.math.BigDecimal.valueOf(ms, 3).stripTrailingZeros().toPlainString()

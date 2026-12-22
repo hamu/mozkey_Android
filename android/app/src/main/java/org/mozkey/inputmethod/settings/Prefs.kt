@@ -2,6 +2,7 @@ package org.mozkey.inputmethod.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.mozkey.inputmethod.keyboard.WordStrokeEngine
 
 /** User settings shared by the IME service and the settings screen (same process). */
 class Prefs(context: Context) {
@@ -207,6 +208,36 @@ class Prefs(context: Context) {
         get() = raw.getBoolean(KEY_STROKE_DEBUG, false)
         set(value) = raw.edit().putBoolean(KEY_STROKE_DEBUG, value).apply()
 
+    /**
+     * 止まり連打の待ち時間 (アルテ word strokes, design §24): from the stop to the 2nd
+     * letter, in ms (150–600, steps of 50; the 4th on follow it). Read as the nearest step
+     * in range, so an odd stored value still gives a slider position.
+     */
+    var wordDwellSecondMs: Int
+        get() = dwellStep(
+            runCatching { raw.getInt(KEY_WORD_DWELL_SECOND, DEFAULT_WORD_DWELL_SECOND_MS) }
+                .getOrDefault(DEFAULT_WORD_DWELL_SECOND_MS),
+            MIN_WORD_DWELL_SECOND_MS, MAX_WORD_DWELL_SECOND_MS,
+        )
+        set(value) = raw.edit()
+            .putInt(KEY_WORD_DWELL_SECOND, dwellStep(value, MIN_WORD_DWELL_SECOND_MS, MAX_WORD_DWELL_SECOND_MS))
+            .apply()
+
+    /** 止まり連打の待ち時間: from the 2nd letter to the 3rd, in ms (250–1000, steps of 50). */
+    var wordDwellThirdMs: Int
+        get() = dwellStep(
+            runCatching { raw.getInt(KEY_WORD_DWELL_THIRD, DEFAULT_WORD_DWELL_THIRD_MS) }
+                .getOrDefault(DEFAULT_WORD_DWELL_THIRD_MS),
+            MIN_WORD_DWELL_THIRD_MS, MAX_WORD_DWELL_THIRD_MS,
+        )
+        set(value) = raw.edit()
+            .putInt(KEY_WORD_DWELL_THIRD, dwellStep(value, MIN_WORD_DWELL_THIRD_MS, MAX_WORD_DWELL_THIRD_MS))
+            .apply()
+
+    /** The rest schedule the word strokes use, from the two settings above. */
+    val wordDwellTiming: WordStrokeEngine.DwellTiming
+        get() = WordStrokeEngine.DwellTiming(wordDwellSecondMs.toLong(), wordDwellThirdMs.toLong())
+
     /** Shows the key that switches to another input method (the globe key). */
     var showImeSwitchKey: Boolean
         get() = raw.getBoolean(KEY_SHOW_IME_SWITCH_KEY, true)
@@ -265,6 +296,22 @@ class Prefs(context: Context) {
          * distance so each one feels like a similar change. Below ~8 dp ordinary finger jitter
          * on a tap may already count as a flick; near 40 dp a flick needs over half a key width.
          */
+        const val KEY_WORD_DWELL_SECOND = "word_dwell_second_ms"
+        const val KEY_WORD_DWELL_THIRD = "word_dwell_third_ms"
+        const val DEFAULT_WORD_DWELL_SECOND_MS = WordStrokeEngine.DwellTiming.DEFAULT_SECOND_MS.toInt()
+        const val MIN_WORD_DWELL_SECOND_MS = WordStrokeEngine.DwellTiming.MIN_SECOND_MS.toInt()
+        const val MAX_WORD_DWELL_SECOND_MS = WordStrokeEngine.DwellTiming.MAX_SECOND_MS.toInt()
+        const val DEFAULT_WORD_DWELL_THIRD_MS = WordStrokeEngine.DwellTiming.DEFAULT_THIRD_MS.toInt()
+        const val MIN_WORD_DWELL_THIRD_MS = WordStrokeEngine.DwellTiming.MIN_THIRD_MS.toInt()
+        const val MAX_WORD_DWELL_THIRD_MS = WordStrokeEngine.DwellTiming.MAX_THIRD_MS.toInt()
+        const val WORD_DWELL_STEP_MS = WordStrokeEngine.DwellTiming.STEP_MS.toInt()
+
+        /** [ms] within [min]..[max], on the nearest [WORD_DWELL_STEP_MS] step from [min] (halves round up). */
+        fun dwellStep(ms: Int, min: Int, max: Int): Int {
+            val steps = (ms.coerceIn(min, max) - min + WORD_DWELL_STEP_MS / 2) / WORD_DWELL_STEP_MS
+            return (min + steps * WORD_DWELL_STEP_MS).coerceAtMost(max)
+        }
+
         val FLICK_THRESHOLDS_DP = intArrayOf(6, 8, 10, 12, 15, 18, 22, 27, 33, 40)
         const val DEFAULT_FLICK_THRESHOLD_DP = 18
 

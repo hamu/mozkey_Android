@@ -72,6 +72,16 @@ class SettingsActivity : Activity() {
         ) { prefs.turnNumbers = it }
         var turnFlickOn = prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN
         lateinit var turnFlickRow: View
+        // 止まり連打の待ち時間 (design §24): only the word strokes count rests, so greyed
+        // out unless アルテ is the layout and its strokes are words.
+        val dwellBlocks = wordDwellBlocks()
+        fun refreshWordDwell() {
+            val enabled = prefs.kanaLayout.arteSettingsApply && prefs.arteStrokeMode == ArteStrokeMode.WORD
+            for (block in dwellBlocks) {
+                ui.setRowEnabled(block.row, enabled)
+                block.controls.forEach { it.isEnabled = enabled }
+            }
+        }
         // アルテ strokes: syllable (default) or a whole word (design §17); アルテ only.
         val arteStrokeModes = listOf(ArteStrokeMode.SYLLABLE, ArteStrokeMode.WORD)
         val arteStrokeRow = ui.choiceRow(
@@ -79,7 +89,10 @@ class SettingsActivity : Activity() {
             getString(R.string.settings_arte_stroke_note),
             listOf(getString(R.string.settings_arte_stroke_syllable), getString(R.string.settings_arte_stroke_word)),
             arteStrokeModes.indexOf(prefs.arteStrokeMode),
-        ) { index -> prefs.arteStrokeMode = arteStrokeModes[index] }
+        ) { index ->
+            prefs.arteStrokeMode = arteStrokeModes[index]
+            refreshWordDwell()
+        }
         // How to use the word strokes, with animations (design §21). Always open: worth a
         // look before switching the layout to アルテ.
         val arteHelpRow = ui.actionRow(getString(R.string.settings_arte_help), getString(R.string.settings_arte_help_note)) {
@@ -105,6 +118,7 @@ class SettingsActivity : Activity() {
             ui.setRowEnabled(trimFlickRow, layout.trimSettingApplies(turnFlickOn))
             ui.setRowEnabled(turnNumbersRow, layout.turnSettingsApply && turnFlickOn)
             ui.setRowEnabled(arteStrokeRow, layout.arteSettingsApply)
+            refreshWordDwell()
         }
         turnFlickRow = ui.toggleRow(
             getString(R.string.settings_turn_flick), getString(R.string.settings_turn_flick_note),
@@ -133,6 +147,7 @@ class SettingsActivity : Activity() {
             ui.card(
                 kanaLayoutRow,
                 arteStrokeRow,
+                *dwellBlocks.map { it.row }.toTypedArray(),
                 arteHelpRow,
                 strokeDebugRow,
                 strokeDebugOpenRow,
@@ -392,7 +407,7 @@ class SettingsActivity : Activity() {
      */
     private fun candidateBlocks(): Array<View> {
         val rows = (Prefs.MIN_CANDIDATE_ROWS..Prefs.MAX_CANDIDATE_ROWS).toList()
-        val rowHeightBlock = candidateSliderBlock(
+        val rowHeightBlock = stepSliderBlock(
             minValue = Prefs.MIN_CANDIDATE_ROW_HEIGHT_DP,
             maxValue = Prefs.MAX_CANDIDATE_ROW_HEIGHT_DP,
             step = CANDIDATE_ROW_HEIGHT_STEP,
@@ -416,7 +431,7 @@ class SettingsActivity : Activity() {
             enableRowHeight(rows[index])
         }
         enableRowHeight(prefs.candidateRows)
-        val fontSizeBlock = candidateSliderBlock(
+        val fontSizeBlock = stepSliderBlock(
             minValue = Prefs.MIN_CANDIDATE_FONT_SIZE_SP,
             maxValue = Prefs.MAX_CANDIDATE_FONT_SIZE_SP,
             step = CANDIDATE_FONT_SIZE_STEP,
@@ -429,12 +444,13 @@ class SettingsActivity : Activity() {
     }
 
     /**
-     * Slider in the style of [heightBlock] for a candidate bar setting from [minValue]
-     * to [maxValue] in steps of [step]. The label follows the thumb; [save] runs when the
-     * thumb is released (or on a key press / the reset button), and only when the
-     * value changed, since saving rebuilds the open keyboard.
+     * Slider in the style of [heightBlock] for a setting from [minValue] to [maxValue]
+     * in steps of [step] (the candidate bar, 止まり連打の待ち時間). The label follows the
+     * thumb; [save] runs when the thumb is released (or on a key press / the reset
+     * button), and only when the value changed, since saving may rebuild the open
+     * keyboard. [note], when given, is shown under the slider.
      */
-    private fun candidateSliderBlock(
+    private fun stepSliderBlock(
         minValue: Int,
         maxValue: Int,
         step: Int,
@@ -442,6 +458,7 @@ class SettingsActivity : Activity() {
         initial: Int,
         labelFormat: Int,
         resetText: Int,
+        note: Int? = null,
         save: (Int) -> Unit,
     ): SliderBlock {
         val label = ui.label("")
@@ -488,8 +505,41 @@ class SettingsActivity : Activity() {
             gravity = Gravity.END
             addView(reset)
         }
-        return SliderBlock(ui.block(label, slider, resetRow), listOf(slider, reset))
+        val views = listOfNotNull(
+            label, slider, note?.let { ui.label(getString(it), 14f, ui.secondary) }, resetRow,
+        )
+        return SliderBlock(ui.block(*views.toTypedArray()), listOf(slider, reset))
     }
+
+    /**
+     * 止まり連打の待ち時間 (アルテ word strokes, design §24): the wait from the stop to the
+     * 2nd letter (150–600 ms; the 4th on follow it) and from the 2nd to the 3rd
+     * (250–1000 ms), in steps of 50. They count the rest on a key and out of the 12 keys
+     * alike; the syllable swipe has no rest counts. Saved on release; the open keyboard
+     * takes the new schedule from its next touch (no rebuild).
+     */
+    private fun wordDwellBlocks(): Array<SliderBlock> = arrayOf(
+        stepSliderBlock(
+            minValue = Prefs.MIN_WORD_DWELL_SECOND_MS,
+            maxValue = Prefs.MAX_WORD_DWELL_SECOND_MS,
+            step = Prefs.WORD_DWELL_STEP_MS,
+            defaultValue = Prefs.DEFAULT_WORD_DWELL_SECOND_MS,
+            initial = prefs.wordDwellSecondMs,
+            labelFormat = R.string.settings_word_dwell_second,
+            resetText = R.string.settings_word_dwell_reset,
+            note = R.string.settings_word_dwell_second_note,
+        ) { prefs.wordDwellSecondMs = it },
+        stepSliderBlock(
+            minValue = Prefs.MIN_WORD_DWELL_THIRD_MS,
+            maxValue = Prefs.MAX_WORD_DWELL_THIRD_MS,
+            step = Prefs.WORD_DWELL_STEP_MS,
+            defaultValue = Prefs.DEFAULT_WORD_DWELL_THIRD_MS,
+            initial = prefs.wordDwellThirdMs,
+            labelFormat = R.string.settings_word_dwell_third,
+            resetText = R.string.settings_word_dwell_reset,
+            note = R.string.settings_word_dwell_third_note,
+        ) { prefs.wordDwellThirdMs = it },
+    )
 
     private class SliderBlock(val row: View, val controls: List<View>)
 
