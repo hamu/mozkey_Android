@@ -537,7 +537,10 @@ class WordStrokeEngineTest {
                     assertEquals("$g $timing", stop + 400, w.engine.nextDeadline())
                 }
                 // Moved on before the stop was sure: still crossed, no letter (けさ, not けんさ).
-                Word(g, "K", timing = timing).path("EN").let { w ->
+                // On the standard keys only, as in aStraightLineCellCountsFromTheStop: on the
+                // docked keys S → A bends only 38°, so S drops too without a rest of its own
+                // (restingOnAStraightLine), and K-EN-SA is not けさ there whatever the timing.
+                if (g === standard) Word(g, "K", timing = timing).path("EN").let { w ->
                     assertEquals("$g $timing", "kesa", w.restUntil(w.stop() + WordStrokeEngine.WORD_STOP_MS - 40).path("SA").up())
                 }
             }
