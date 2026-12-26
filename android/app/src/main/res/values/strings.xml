@@ -87,6 +87,10 @@
     <string name="settings_alphabet_flick_note">オフのときは QWERTY です。URL・メール・パスワード欄でもこの設定に従います</string>
     <string name="settings_latin_variants">英字入力で大文字・全角の候補を出す</string>
     <string name="settings_latin_variants_note">入力中の単語の先頭大文字・全部大文字・全部小文字・全角を候補バーに出し、タップで置き換えます(パスワード欄では出しません)</string>
+    <string name="settings_space_width">空白キー</string>
+    <string name="settings_space_width_note">かな入力で、変換していないときに空白キーで入るスペースの幅です。変換中は今までどおり変換・次の候補になります。英字・記号キーボードは常に半角です</string>
+    <string name="settings_space_width_full">全角</string>
+    <string name="settings_space_width_half">半角</string>
     <string name="settings_live_conversion">ライブ変換</string>
     <string name="settings_live_conversion_note">打った文字を自動で漢字に変換します</string>
     <string name="settings_zenz">Zenz による文脈補正</string>

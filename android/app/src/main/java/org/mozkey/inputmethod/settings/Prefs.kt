@@ -52,6 +52,15 @@ class Prefs(context: Context) {
         get() = raw.getBoolean(KEY_COMMIT_UNDO, true)
         set(value) = raw.edit().putBoolean(KEY_COMMIT_UNDO, value).apply()
 
+    /**
+     * The 空白 key on the kana keyboards when nothing is composed: full-width (default)
+     * or half-width (design space-width). Stored as "full" / "half"; anything else reads
+     * as full-width.
+     */
+    var spaceWidth: SpaceWidth
+        get() = SpaceWidth.fromStored(runCatching { raw.getString(KEY_SPACE_WIDTH, null) }.getOrNull())
+        set(value) = raw.edit().putString(KEY_SPACE_WIDTH, value.stored).apply()
+
     var liveConversion: Boolean
         get() = raw.getBoolean(KEY_LIVE_CONVERSION, true)
         set(value) = raw.edit().putBoolean(KEY_LIVE_CONVERSION, value).apply()
@@ -218,6 +227,7 @@ class Prefs(context: Context) {
         const val KEY_ARTE_STROKE_MODE = "arte_stroke_mode"
         const val KEY_ALPHABET_LAYOUT = "alphabet_layout"
         const val KEY_LATIN_VARIANTS = "latin_variants"
+        const val KEY_SPACE_WIDTH = "space_width"
         const val KEY_LIVE_CONVERSION = "live_conversion"
         const val KEY_COMMIT_UNDO = "commit_undo"
         const val KEY_ZENZ = "zenz"
