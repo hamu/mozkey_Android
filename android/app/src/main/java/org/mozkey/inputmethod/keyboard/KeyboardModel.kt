@@ -223,6 +223,12 @@ enum class KeyboardMode {
     KANA_ARTE_KAI,
 
     /**
+     * アルテ改2 (design new-layout §8.7 "g44p2"): 4 × 4 keys in the place of アルテ's 12,
+     * vowels along the bottom (A U I O, E above A), G Z M keys of their own.
+     */
+    KANA_ARTE_ZIGZAG,
+
+    /**
      * The アルテ 10-key digits (design §6.5, Phase 3), reached by the S up flick. A kana
      * mode: the digits go into the composition (half-width, MozcAsIs).
      */
@@ -235,7 +241,7 @@ enum class KeyboardMode {
     /** The kana keyboards: keys go through Mozc, and ⌫ / space edit the composition. */
     val isKana: Boolean
         get() = this == KANA_FLICK || this == KANA_QWERTY || this == KANA_ARTE || this == KANA_ARTE_KAI ||
-            this == KANA_ARTE_NUMBER
+            this == KANA_ARTE_ZIGZAG || this == KANA_ARTE_NUMBER
 }
 
 object KeyboardLayouts {
@@ -245,6 +251,7 @@ object KeyboardLayouts {
         KeyboardMode.KANA_QWERTY -> kanaQwerty(showSwitchKey)
         KeyboardMode.KANA_ARTE -> kanaArte(showSwitchKey)
         KeyboardMode.KANA_ARTE_KAI -> kanaArteKai(showSwitchKey)
+        KeyboardMode.KANA_ARTE_ZIGZAG -> kanaArteZigzag(showSwitchKey)
         KeyboardMode.KANA_ARTE_NUMBER -> kanaArteNumber(showSwitchKey)
         KeyboardMode.ALPHABET -> alphabet
         KeyboardMode.ALPHABET_FLICK -> if (showSwitchKey) alphabetFlickWithSwitch else alphabetFlickNoSwitch
@@ -367,6 +374,13 @@ object KeyboardLayouts {
     // The same frame around ArteLayout.KAI_KEYS (design new-layout §3.1 A0).
     private fun kanaArteKai(showSwitchKey: Boolean): KeyboardLayout =
         arteFrame(ArteLayout.KAI_KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false))
+
+    // ---- かな (アルテローマ字改2) ----------------------------------------------
+    // The same frame around ArteLayout.ZIGZAG_KEYS (design new-layout §8.7): four keys of
+    // weight 0.75 per row where アルテ has three of weight 1, so the function key columns
+    // and the keyboard height stay as they are (and the side dock narrows all alike).
+    private fun kanaArteZigzag(showSwitchKey: Boolean): KeyboardLayout =
+        arteFrame(ArteLayout.ZIGZAG_KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false))
 
     // ---- かな (アルテ・テンキー) ------------------------------------------------
     // The same function key columns around the phone-order digits (ArteLayout.NUMBER_KEYS,

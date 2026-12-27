@@ -129,7 +129,7 @@ class SettingsActivity : Activity() {
             turnFlickOn = checked
             refreshTurnRows()
         }
-        val kanaLayouts = listOf(KanaLayout.FLICK, KanaLayout.QWERTY, KanaLayout.ARTE, KanaLayout.ARTE_KAI)
+        val kanaLayouts = listOf(KanaLayout.FLICK, KanaLayout.QWERTY, KanaLayout.ARTE, KanaLayout.ARTE_KAI, KanaLayout.ARTE_ZIGZAG)
         val kanaLayoutRow = ui.choiceRow(
             getString(R.string.settings_kana_layout),
             getString(R.string.settings_kana_layout_note),
@@ -138,8 +138,11 @@ class SettingsActivity : Activity() {
                 getString(R.string.settings_kana_layout_qwerty),
                 getString(R.string.settings_kana_layout_arte),
                 getString(R.string.settings_kana_layout_arte_kai),
+                getString(R.string.settings_kana_layout_arte_zigzag),
             ),
             kanaLayouts.indexOf(prefs.kanaLayout),
+            // Five pills do not fit one row on a phone: 3 + 2.
+            perRow = 3,
         ) { index ->
             prefs.kanaLayout = kanaLayouts[index]
             refreshTurnRows()

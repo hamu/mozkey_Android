@@ -655,13 +655,19 @@ class WordStrokeEngine(
      * word). The cells of the key's own row are not counted, so the bottom-row sideways
      * flicks (U → E = 。, E → O = 、 …) stay punctuation. A direction without a flick
      * starts the word; moving toward a cell never removes a latched consonant.
+     *
+     * A letter flick toward another cell (inward: アルテ改2's E → right = F, toward G) is
+     * not latched here: E → G is a word (えが), and the letter is the loop's (W3; E, loop
+     * = F as the first letter, [closeLoop]). No vowel key of アルテ / アルテ改 has one
+     * (c X Q v M all face the outside), so they are unchanged.
      */
     private fun classifyVowel(dx: Float, dy: Float) {
         val angle = TurnEngine.angleOf(dx, dy)
         var best = -1
         var bestDiff = Float.MAX_VALUE
         for (dir in Key.LEFT..Key.DOWN) {
-            if (start.flicks.getOrNull(dir) == null && start.plain.getOrNull(dir) == null) continue
+            val letter = start.flicks.getOrNull(dir)?.takeIf { dir != loopSides[origin] }
+            if (letter == null && start.plain.getOrNull(dir) == null) continue
             val diff = TurnEngine.angleDiff(angle, Dir8.ofFlick(dir).angle)
             if (diff <= StrokeEngine.FLICK_HALF_DEG && diff < bestDiff) {
                 best = dir

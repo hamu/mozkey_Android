@@ -14,7 +14,7 @@ class Prefs(context: Context) {
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     /**
-     * The kana keyboard. Stored as "flick" / "qwerty" / "arte" / "arte_kai"; anything else (or a
+     * The kana keyboard. Stored as "flick" / "qwerty" / "arte" / "arte_kai" / "arte_zigzag"; anything else (or a
      * value of another type) reads as the flick layout, as before.
      */
     var kanaLayout: KanaLayout

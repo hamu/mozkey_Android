@@ -41,8 +41,8 @@ object ArteLayout {
     private fun key(
         label: String, code: Char, role: ArteRole,
         left: Flick? = null, up: Flick? = null, right: Flick? = null, down: Flick? = null,
-        entry: Boolean = false,
-    ) = Key(label, KeyAction.MozcChar(code.code), listOf(left, up, right, down), arte = role, arteEntry = entry)
+        entry: Boolean = false, weight: Float = 1f,
+    ) = Key(label, KeyAction.MozcChar(code.code), listOf(left, up, right, down), weight = weight, arte = role, arteEntry = entry)
 
     /**
      * The horizontal flicks between the bottom-row vowels, keyed by (from, to) vowel:
@@ -192,6 +192,66 @@ object ArteLayout {
      * left, → A), as on a consonant key ([WordStrokeEngine], design new-layout §3.1 A0).
      */
     const val KAI_VOWEL_KEY_CONSONANTS = "m"
+
+    /**
+     * The key weight of アルテ改2's 4 × 4 keys: four of them take the width of アルテ's
+     * three (weight 1), so the function key columns keep their width (design new-layout
+     * §8.3: 210 dp → 52.5 dp keys, side dock 126 dp → 31.5 dp).
+     */
+    const val ZIGZAG_KEY_WEIGHT = 0.75f
+
+    private fun zigzag(
+        label: String, code: Char, role: ArteRole,
+        left: Flick? = null, up: Flick? = null, right: Flick? = null, down: Flick? = null,
+    ) = key(label, code, role, left, up, right, down, weight = ZIGZAG_KEY_WEIGHT)
+
+    /**
+     * アルテ改2 (design new-layout §8.7 "g44p2", §8.8): 4 columns × 4 rows, the vowels
+     * A U I O along the bottom and E just above A, the consonants on the three rows above,
+     * so a word stroke zigzags (consonant → vowel always down, vowel → consonant always
+     * up; corners near 90°, far from the 45° threshold, and N on the top row is never
+     * crossed straight). G Z M are keys of their own:
+     *
+     * ```
+     *   M (左 V・上 P)   N            K (上 H)      D (右 B)
+     *   Y               T            R             S (上 123)
+     *   E (左 〜・右 F)  G            Z             W
+     *   A (左 X・下 ？)  U (下 、)     I (下 。)     O (右 ー・下 ！)
+     * ```
+     *
+     * P V H B x ー face the outside of the keys (a spill in a word, W2); F is E's inward
+     * flick (toward G: a loop in a word, W3, the only one; ふぁ…). The vowel keys' other
+     * flicks point down out of the keys (or left from E), so no flick of a vowel key
+     * points at another vowel and a word may start A → U, U → I … ; （ ） are on the
+     * symbol keyboard. S's up flick (toward D) is the 10-key, as on アルテ. N is no
+     * entry key (design §8.6: N is never crossed straight here, so no D rule).
+     */
+    val ZIGZAG_KEYS: List<List<Key>> = listOf(
+        listOf(
+            zigzag("M", 'm', ArteRole.CONSONANT, left = letter("V", 'v'), up = letter("P", 'p')),
+            zigzag("N", 'n', ArteRole.CONSONANT),
+            zigzag("K", 'k', ArteRole.CONSONANT, up = letter("H", 'h')),
+            zigzag("D", 'd', ArteRole.CONSONANT, right = letter("B", 'b')),
+        ),
+        listOf(
+            zigzag("Y", 'y', ArteRole.Y),
+            zigzag("T", 't', ArteRole.CONSONANT),
+            zigzag("R", 'r', ArteRole.CONSONANT),
+            zigzag("S", 's', ArteRole.CONSONANT, up = NUMBER_SWITCH),
+        ),
+        listOf(
+            zigzag("E", 'e', ArteRole.VOWEL, left = asIs("〜"), right = letter("F", 'f')),
+            zigzag("G", 'g', ArteRole.CONSONANT),
+            zigzag("Z", 'z', ArteRole.CONSONANT),
+            zigzag("W", 'w', ArteRole.CONSONANT),
+        ),
+        listOf(
+            zigzag("A", 'a', ArteRole.VOWEL, left = letter("X", 'x'), down = asIs("？")),
+            zigzag("U", 'u', ArteRole.VOWEL, down = letter("、", ',')),
+            zigzag("I", 'i', ArteRole.VOWEL, down = letter("。", '.')),
+            zigzag("O", 'o', ArteRole.VOWEL, right = letter("ー", '-'), down = asIs("！")),
+        ),
+    )
 
     /**
      * Flick consonants after which Y is not a target: the QWERTY mobile table has no

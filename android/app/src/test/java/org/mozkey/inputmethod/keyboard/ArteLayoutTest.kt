@@ -172,8 +172,8 @@ class ArteLayoutTest {
     @Test
     fun otherLayoutsHaveNoArteKeys() {
         for (mode in KeyboardMode.entries) {
-            // アルテ改 has the アルテ keys as well (ArteKaiTest).
-            if (mode == KeyboardMode.KANA_ARTE || mode == KeyboardMode.KANA_ARTE_KAI) continue
+            // アルテ改 has the アルテ keys as well (ArteKaiTest), アルテ改2 its own 16 (ArteZigzagTest).
+            if (mode == KeyboardMode.KANA_ARTE || mode == KeyboardMode.KANA_ARTE_KAI || mode == KeyboardMode.KANA_ARTE_ZIGZAG) continue
             val layout = KeyboardLayouts.forMode(mode)
             assertTrue(mode.name, layout.rows.flatten().none { it.arte != null })
         }

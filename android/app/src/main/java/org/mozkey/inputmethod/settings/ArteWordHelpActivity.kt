@@ -10,7 +10,7 @@ import org.mozkey.inputmethod.R
  * How to use the アルテ word strokes (design §21): one card per gesture, each with an
  * animation of the finger drawing an example word (ArteWordDemoView) over a short
  * explanation. Opened from the settings screen, next to 「アルテのなぞり入力」. The
- * animations show アルテ; with アルテ改 chosen a card on top lists the differences.
+ * animations show アルテ; with アルテ改 (or アルテ改2) chosen a card on top lists the differences.
  */
 class ArteWordHelpActivity : Activity() {
 
@@ -26,9 +26,17 @@ class ArteWordHelpActivity : Activity() {
         content.addView(ui.card(ui.block(note(R.string.arte_help_intro))))
         // アルテ改 (design new-layout §3.1 A0, §4.1 D): the animations are drawn on アルテ;
         // with アルテ改 chosen, a card on top says what differs (no separate animations).
-        if (Prefs(this).kanaLayout == KanaLayout.ARTE_KAI) {
-            content.addView(ui.sectionTitle(getString(R.string.arte_help_kai_title)))
-            content.addView(ui.card(ui.block(note(R.string.arte_help_kai_text))))
+        when (Prefs(this).kanaLayout) {
+            KanaLayout.ARTE_KAI -> {
+                content.addView(ui.sectionTitle(getString(R.string.arte_help_kai_title)))
+                content.addView(ui.card(ui.block(note(R.string.arte_help_kai_text))))
+            }
+            // アルテ改2 (design new-layout §8.7): the same way, a card on top for the 4 × 4 keys.
+            KanaLayout.ARTE_ZIGZAG -> {
+                content.addView(ui.sectionTitle(getString(R.string.arte_help_zigzag_title)))
+                content.addView(ui.card(ui.block(note(R.string.arte_help_zigzag_text))))
+            }
+            else -> {}
         }
 
         section(
