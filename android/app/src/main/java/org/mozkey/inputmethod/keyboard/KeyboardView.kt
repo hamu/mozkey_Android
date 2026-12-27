@@ -114,6 +114,13 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     var wordDwellTiming = WordStrokeEngine.DwellTiming.DEFAULT
 
     /**
+     * The word strokes' spill depth in cell widths (W2, the setting 「はみ出しの深さ」):
+     * the spill itself, its guide and feedback and the rest out there. A touch in
+     * progress keeps the depth it started with.
+     */
+    var wordSpillDepth = WordStrokeEngine.SPILL_DISTANCE_FACTOR
+
+    /**
      * What a ⌫ flick to the left would erase whole (the last stroke, "きょうと"), or null
      * when there is nothing to erase that way (design §22, set by the service after every
      * output). Read when ⌫ is pressed: only then does ⌫ follow a flick and show its guide.
@@ -1269,7 +1276,7 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 val arteCell = arteKeys.indexOf(item)
                 if (arteWordStroke && arteCell >= 0) {
                     val thresholds = StrokeEngine.Thresholds(flickThreshold, dp(1f))
-                    touch.word = WordStrokeEngine(arteCells, arteCell, thresholds, wordDwellTiming).also {
+                    touch.word = WordStrokeEngine(arteCells, arteCell, thresholds, wordDwellTiming, wordSpillDepth).also {
                         it.down(touch.downX, touch.downY, event.eventTime)
                         it.observer = newRecorder(touch, StrokeMode.WORD, arteCell, event.eventTime)
                     }

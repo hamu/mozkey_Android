@@ -73,7 +73,8 @@ class SettingsActivity : Activity() {
         var turnFlickOn = prefs.kanaFlickStyle == Prefs.KanaFlickStyle.TURN
         lateinit var turnFlickRow: View
         // 止まり連打の待ち時間 (design §24): only the word strokes count rests, so greyed
-        // out unless アルテ is the layout and its strokes are words.
+        // out unless アルテ is the layout and its strokes are words. はみ出しの深さ (W2)
+        // is in the same list: spills are word strokes only as well.
         val dwellBlocks = wordDwellBlocks()
         fun refreshWordDwell() {
             val enabled = prefs.kanaLayout.arteSettingsApply && prefs.arteStrokeMode == ArteStrokeMode.WORD
@@ -554,7 +555,26 @@ class SettingsActivity : Activity() {
             resetText = R.string.settings_word_dwell_reset,
             note = R.string.settings_word_dwell_third_note,
         ) { prefs.wordDwellThirdMs = it },
+        spillDepthBlock(),
     )
+
+    /**
+     * はみ出しの深さ (アルテ word strokes, W2, design §17.3 B): how far out of the 12 keys
+     * the finger must go for a spill (T → out right → back = D), in % of the key width
+     * (10–45, steps of 5, default 30). Always short of the cancel (50 %). Word strokes
+     * only (the syllable swipe has no spills), so greyed out with the dwell sliders.
+     * Saved on release; the open keyboard takes it from its next touch.
+     */
+    private fun spillDepthBlock(): SliderBlock = stepSliderBlock(
+        minValue = Prefs.MIN_WORD_SPILL_DEPTH_PERCENT,
+        maxValue = Prefs.MAX_WORD_SPILL_DEPTH_PERCENT,
+        step = Prefs.WORD_SPILL_DEPTH_STEP_PERCENT,
+        defaultValue = Prefs.DEFAULT_WORD_SPILL_DEPTH_PERCENT,
+        initial = prefs.wordSpillDepthPercent,
+        labelFormat = R.string.settings_word_spill_depth,
+        resetText = R.string.settings_word_dwell_reset,
+        note = R.string.settings_word_spill_depth_note,
+    ) { prefs.wordSpillDepthPercent = it }
 
     private class SliderBlock(val row: View, val controls: List<View>)
 

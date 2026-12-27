@@ -61,9 +61,9 @@ import kotlin.math.min
  *  - Spilling out and back (W2, design §17.3 B, decisions 8 / 9): the flicks of the
  *    cells toward the outside of the 12 keys (H → right = B, T → D, R → W, O → ー,
  *    K → up = F, H → P, A → left = c / up = X, Y → L, I → Q, U → v) are put in by
- *    leaving the 12 keys from that cell on that side, going [SPILL_DISTANCE_FACTOR] ×
- *    the cell width or more out, and coming back into the 12 keys (たべる = T → A → H,
- *    out right and back, → E → R → U). The cell's own letter registered by a corner
+ *    leaving the 12 keys from that cell on that side, going [spillDepth] (a setting,
+ *    [SPILL_DISTANCE_FACTOR] by default) × the cell width or more out, and coming back
+ *    into the 12 keys (たべる = T → A → H, out right and back, → E → R → U). The cell's own letter registered by a corner
  *    just before is replaced (h → b, rested hh → bb) except on a vowel key (か → かぁ
  *    = K → A, up and back, → A; こー), but for an O after a vowel on the way to ー (ひー). Back on the same cell no letter of its own is added
  *    (the same visit: a rest there doubles the flick letter), except the vowel after
@@ -97,7 +97,16 @@ class WordStrokeEngine(
     private val thresholds: StrokeEngine.Thresholds,
     /** The rest schedule (the settings 「止まり連打の待ち時間」). */
     val timing: DwellTiming = DwellTiming.DEFAULT,
+    /**
+     * How far out of the 12 keys a spill must go (W2), in cell widths (the settings
+     * 「はみ出しの深さ」, §17.3 B): kept within [MIN_SPILL_DISTANCE_FACTOR] ..
+     * [MAX_SPILL_DISTANCE_FACTOR] (always short of the cancel), the default when not a number.
+     */
+    spillDepth: Float = SPILL_DISTANCE_FACTOR,
 ) {
+
+    /** The spill depth in use, in cell widths ([spillDepth] kept within its range). */
+    val spillDepth: Float = clampSpillDepth(spillDepth)
 
     /**
      * One letter of the word: [cell] typed [count] times as [letter]. [spill] is the
@@ -150,7 +159,8 @@ class WordStrokeEngine(
     private val areaRight = cells.maxOf { it.area.right }
     private val areaBottom = cells.maxOf { it.area.bottom }
     private val cancelDistance = CANCEL_DISTANCE_FACTOR * cells.map { it.width }.average().toFloat()
-    private val spillDistance = SPILL_DISTANCE_FACTOR * cells.map { it.width }.average().toFloat()
+    /** [spillDepth] in px: the one threshold of the spill, its guide, feedback and the rest out there (W2). */
+    private val spillDistance = this.spillDepth * cells.map { it.width }.average().toFloat()
 
     /**
      * The flick letter of each cell on each side (Key.LEFT..Key.DOWN) that faces the
@@ -1549,9 +1559,23 @@ class WordStrokeEngine(
          * Out of the 12 keys this many cell widths (into the function column / over the
          * candidate bar) and back: the flick letter of the cell on that side (W2). Less
          * than [CANCEL_DISTANCE_FACTOR], so the cancel is always past a spill; a shallower
-         * excursion (a corner overshooting the edge) puts nothing in.
+         * excursion (a corner overshooting the edge) puts nothing in. The default of the
+         * setting 「はみ出しの深さ」 (design §17.3 B, owner's request of 2026-12-27).
          */
         const val SPILL_DISTANCE_FACTOR = 0.3f
+
+        /** The shallowest spill depth the setting allows (about 7 dp on the full-width keys, 4 dp docked). */
+        const val MIN_SPILL_DISTANCE_FACTOR = 0.1f
+
+        /**
+         * The deepest spill depth the setting allows: short of [CANCEL_DISTANCE_FACTOR],
+         * so a lift between the two stays an overshoot and the cancel is always past a spill.
+         */
+        const val MAX_SPILL_DISTANCE_FACTOR = 0.45f
+
+        /** A spill depth kept within its range; not a number is the default. */
+        fun clampSpillDepth(depth: Float): Float =
+            if (depth.isNaN()) SPILL_DISTANCE_FACTOR else depth.coerceIn(MIN_SPILL_DISTANCE_FACTOR, MAX_SPILL_DISTANCE_FACTOR)
 
         private val COS_CORNER = cos(Math.toRadians(StrokeEngine.CORNER_DEG.toDouble())).toFloat()
 

@@ -247,6 +247,23 @@ class Prefs(context: Context) {
     val wordDwellTiming: WordStrokeEngine.DwellTiming
         get() = WordStrokeEngine.DwellTiming(wordDwellSecondMs.toLong(), wordDwellThirdMs.toLong())
 
+    /**
+     * はみ出しの深さ (アルテ word strokes, W2, design §17.3 B): how far out of the 12 keys
+     * a spill must go, in % of the cell width (10–45, steps of 5; default 30 = the old
+     * fixed 0.3). Read as the nearest step in range, so an odd stored value still gives a
+     * slider position.
+     */
+    var wordSpillDepthPercent: Int
+        get() = spillDepthStep(
+            runCatching { raw.getInt(KEY_WORD_SPILL_DEPTH, DEFAULT_WORD_SPILL_DEPTH_PERCENT) }
+                .getOrDefault(DEFAULT_WORD_SPILL_DEPTH_PERCENT),
+        )
+        set(value) = raw.edit().putInt(KEY_WORD_SPILL_DEPTH, spillDepthStep(value)).apply()
+
+    /** The spill depth the word strokes use, in cell widths (the setting above / 100). */
+    val wordSpillDepth: Float
+        get() = spillDepthOf(wordSpillDepthPercent)
+
     /** Shows the key that switches to another input method (the globe key). */
     var showImeSwitchKey: Boolean
         get() = raw.getBoolean(KEY_SHOW_IME_SWITCH_KEY, true)
@@ -321,6 +338,23 @@ class Prefs(context: Context) {
             val steps = (ms.coerceIn(min, max) - min + WORD_DWELL_STEP_MS / 2) / WORD_DWELL_STEP_MS
             return (min + steps * WORD_DWELL_STEP_MS).coerceAtMost(max)
         }
+
+        const val KEY_WORD_SPILL_DEPTH = "word_spill_depth_percent"
+        const val DEFAULT_WORD_SPILL_DEPTH_PERCENT = 30
+        const val MIN_WORD_SPILL_DEPTH_PERCENT = 10
+        const val MAX_WORD_SPILL_DEPTH_PERCENT = 45
+        const val WORD_SPILL_DEPTH_STEP_PERCENT = 5
+
+        /** [percent] within the spill depth's range, on the nearest step from its minimum (halves round up). */
+        fun spillDepthStep(percent: Int): Int {
+            val min = MIN_WORD_SPILL_DEPTH_PERCENT
+            val step = WORD_SPILL_DEPTH_STEP_PERCENT
+            val steps = (percent.coerceIn(min, MAX_WORD_SPILL_DEPTH_PERCENT) - min + step / 2) / step
+            return (min + steps * step).coerceAtMost(MAX_WORD_SPILL_DEPTH_PERCENT)
+        }
+
+        /** The engine's spill depth (cell widths) for the setting [percent]. */
+        fun spillDepthOf(percent: Int): Float = spillDepthStep(percent) / 100f
 
         val FLICK_THRESHOLDS_DP = intArrayOf(6, 8, 10, 12, 15, 18, 22, 27, 33, 40)
         const val DEFAULT_FLICK_THRESHOLD_DP = 18

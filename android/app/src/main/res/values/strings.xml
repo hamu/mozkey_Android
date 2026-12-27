@@ -31,6 +31,8 @@
     <string name="settings_word_dwell_third">止まり連打: 3つ目までの待ち %1$d ms</string>
     <string name="settings_word_dwell_third_note">2 つ目が入ってから 3 つ目になるまでの時間（標準 500 ms）。</string>
     <string name="settings_word_dwell_reset">標準に戻す</string>
+    <string name="settings_word_spill_depth">はみ出しの深さ: キー幅の %1$d%%</string>
+    <string name="settings_word_spill_depth_note" formatted="false">単語のなぞりで 12 キーの外へはみ出して戻る入力（T→右へ外→戻る で D など）に、どこまで外へ出れば入るか（標準 30%）。D や B が反応しにくいときは浅く、角を曲がっただけで入ってしまうときは深くします。外で離したときの取り消し（キー幅の 50%）より深くはなりません。フリック感度はこの入力には効きません。</string>
     <string name="settings_arte_help">なぞり入力（単語）の使い方</string>
     <string name="settings_arte_help_note">曲がる・止まる・はみ出す・円を描く・取り消し・⌫ でまるごと消すを、動く図で説明します</string>
     <string name="settings_stroke_debug">なぞり入力のデバッグ記録</string>

@@ -55,6 +55,7 @@ class WordStrokeEngineTest {
     private class Word(
         val grid: Grid, key: String, flick: Float = 18f, dx: Float = 0f, dy: Float = 0f,
         timing: WordStrokeEngine.DwellTiming = WordStrokeEngine.DwellTiming.DEFAULT,
+        spillDepth: Float? = null,
     ) {
         val engine: WordStrokeEngine
         var x: Float
@@ -63,7 +64,13 @@ class WordStrokeEngineTest {
 
         init {
             val origin = grid.index(key)
-            engine = WordStrokeEngine(grid.cells, origin, StrokeEngine.Thresholds(flick, 1f), timing)
+            val thresholds = StrokeEngine.Thresholds(flick, 1f)
+            engine = if (spillDepth == null) {
+                // As the engine is made without the setting (its default).
+                WordStrokeEngine(grid.cells, origin, thresholds, timing)
+            } else {
+                WordStrokeEngine(grid.cells, origin, thresholds, timing, spillDepth)
+            }
             x = grid.cells[origin].centerX + dx
             y = grid.cells[origin].centerY + dy
             engine.down(x, y, time)
@@ -893,6 +900,130 @@ class WordStrokeEngineTest {
             val before = w.engine.registrations
             assertEquals("$g", "tae", w.path("E").up())
             assertEquals("$g", before, w.engine.registrations)
+        }
+    }
+
+    // ------------------------------------------------------------ the spill depth setting (W2, はみ出しの深さ)
+
+    /**
+     * The depth for [Word.out] (× the key width) that is [k] × the spill distance of
+     * [factor] (× the cells' average width, as the engine measures it).
+     */
+    private fun outFor(g: Grid, factor: Float, k: Float): Float =
+        factor * g.cells.map { it.width }.average().toFloat() / g.w * k
+
+    /** H → out right ([depth]) and back to E after T → A → H, with the spill depth [setting] (null: none given). */
+    private fun tabe(g: Grid, setting: Float?, depth: Float): Word =
+        Word(g, "T", spillDepth = setting).path("AH").out("H", Key.RIGHT, depth)
+
+    /** Without the setting the depth is the old fixed 0.3, and giving 0.3 changes nothing. */
+    @Test
+    fun spillDepthDefaultIsTheOldFactor() {
+        assertEquals(0.3f, WordStrokeEngine.SPILL_DISTANCE_FACTOR)
+        for (g in both) {
+            assertEquals("$g", WordStrokeEngine.SPILL_DISTANCE_FACTOR, Word(g, "K").engine.spillDepth)
+            for (depth in listOf(0.2f, 0.25f, 0.35f, 0.4f, 0.45f, 0.7f)) {
+                val none = tabe(g, null, depth)
+                val given = tabe(g, WordStrokeEngine.SPILL_DISTANCE_FACTOR, depth)
+                assertEquals("$g $depth", none.engine.spillReady, given.engine.spillReady)
+                assertEquals("$g $depth", none.engine.cancelPending, given.engine.cancelPending)
+                assertEquals("$g $depth", none.path("E").up(), given.path("E").up())
+            }
+            // Just short of 0.3 cell widths: nothing; just past: b.
+            val short = tabe(g, null, outFor(g, 0.3f, 0.9f))
+            assertEquals("$g", g.index("H"), short.engine.spillCell)
+            assertFalse("$g", short.engine.spillReady)
+            assertTrue("$g", tabe(g, null, outFor(g, 0.3f, 1.1f)).engine.spillReady)
+            assertEquals("$g", "tabe", tabe(g, null, outFor(g, 0.3f, 1.1f)).path("E").up())
+        }
+    }
+
+    /**
+     * A shallow setting (0.15) takes the excursion the default misses (0.2 key widths
+     * out, [aShallowExcursionPutsNothingIn]): the spill, its guide state, D of いど and
+     * the rest out there all at the same depth.
+     */
+    @Test
+    fun aShallowSpillDepthPutsInTheFlickLetter() {
+        for (g in both) {
+            val w = tabe(g, 0.15f, 0.2f)
+            assertEquals("$g", 0.15f, w.engine.spillDepth)
+            assertEquals("$g", g.index("H"), w.engine.spillCell)
+            assertEquals("$g", Key.RIGHT, w.engine.spillDirection)
+            assertTrue("$g", w.engine.spillReady)
+            assertFalse("$g", w.engine.cancelPending)
+            assertEquals("$g", "tabe", w.path("E").up())
+            // The default leaves it out.
+            assertFalse("$g", tabe(g, null, 0.2f).engine.spillReady)
+            // T → out right → back = D (the owner's report of 2026-12-27).
+            assertEquals("$g", "ido", Word(g, "I", spillDepth = 0.15f).path("T").out("T", Key.RIGHT, 0.2f).path("O").up())
+            // Resting out there counts from the same depth (pp); with the default, not at all.
+            val rest = Word(g, "R", spillDepth = 0.15f).path("AH").out("H", Key.UP, 0.2f).rest(two)
+            assertEquals("$g", 2, rest.engine.spillCount)
+            assertEquals("$g", "rappa", rest.path("A").up())
+            assertEquals("$g", 0, Word(g, "R").path("AH").out("H", Key.UP, 0.2f).rest(two).engine.spillCount)
+        }
+    }
+
+    /**
+     * A deep setting (0.45) leaves out what the default takes (0.4 key widths out), and
+     * still puts the letter in past it; a lift between it and the cancel stays an overshoot.
+     */
+    @Test
+    fun aDeepSpillDepthNeedsMore() {
+        for (g in both) {
+            val w = tabe(g, 0.45f, 0.4f)
+            assertEquals("$g", 0.45f, w.engine.spillDepth)
+            assertEquals("$g", g.index("H"), w.engine.spillCell)
+            assertFalse("$g", w.engine.spillReady)
+            val before = w.engine.registrations
+            val result = w.path("E").up()
+            assertFalse("$g $result", 'b' in result)
+            assertEquals("$g", before, w.engine.registrations)
+            // The default takes it.
+            assertTrue("$g", tabe(g, null, 0.4f).engine.spillReady)
+            // No rest count out there short of the depth.
+            assertEquals("$g", 0, Word(g, "R", spillDepth = 0.45f).path("AH").out("H", Key.UP, 0.4f).rest(two).engine.spillCount)
+            // Past 0.45 (short of the cancel at 0.5): back in = b, lifted = the overshoot.
+            val past = outFor(g, 0.45f, 1.05f)
+            val over = tabe(g, 0.45f, past)
+            assertTrue("$g", over.engine.spillReady)
+            assertFalse("$g", over.engine.cancelPending)
+            assertEquals("$g", "ta", over.up())
+            assertEquals("$g", "tabe", tabe(g, 0.45f, past).path("E").up())
+            // The cancel stays where it was.
+            val far = tabe(g, 0.45f, 0.7f)
+            assertTrue("$g", far.engine.spillReady)
+            assertTrue("$g", far.engine.cancelPending)
+            assertNull("$g", far.release().action)
+        }
+    }
+
+    /** Out of range: kept at 0.1 / 0.45 (never as deep as the cancel); not a number: the default. */
+    @Test
+    fun spillDepthIsKeptWithinItsRange() {
+        assertEquals(0.1f, WordStrokeEngine.clampSpillDepth(0.1f))
+        assertEquals(0.45f, WordStrokeEngine.clampSpillDepth(0.45f))
+        assertEquals(0.2f, WordStrokeEngine.clampSpillDepth(0.2f))
+        assertEquals(0.1f, WordStrokeEngine.clampSpillDepth(0f))
+        assertEquals(0.1f, WordStrokeEngine.clampSpillDepth(-1f))
+        assertEquals(0.45f, WordStrokeEngine.clampSpillDepth(0.5f))
+        assertEquals(0.45f, WordStrokeEngine.clampSpillDepth(10f))
+        assertEquals(0.45f, WordStrokeEngine.clampSpillDepth(Float.POSITIVE_INFINITY))
+        assertEquals(WordStrokeEngine.SPILL_DISTANCE_FACTOR, WordStrokeEngine.clampSpillDepth(Float.NaN))
+        assertTrue(WordStrokeEngine.MAX_SPILL_DISTANCE_FACTOR < WordStrokeEngine.CANCEL_DISTANCE_FACTOR)
+        for (g in both) {
+            assertEquals("$g", 0.45f, Word(g, "K", spillDepth = 2f).engine.spillDepth)
+            assertEquals("$g", 0.1f, Word(g, "K", spillDepth = 0f).engine.spillDepth)
+            assertEquals("$g", 0.3f, Word(g, "K", spillDepth = Float.NaN).engine.spillDepth)
+            // Too deep works as 0.45: short of it nothing, past it the letter, short of the cancel.
+            assertFalse("$g", tabe(g, 2f, outFor(g, 0.45f, 0.9f)).engine.spillReady)
+            val deep = tabe(g, 2f, outFor(g, 0.45f, 1.05f))
+            assertTrue("$g", deep.engine.spillReady)
+            assertFalse("$g", deep.engine.cancelPending)
+            // Too shallow works as 0.1.
+            assertFalse("$g", tabe(g, 0f, outFor(g, 0.1f, 0.8f)).engine.spillReady)
+            assertTrue("$g", tabe(g, 0f, outFor(g, 0.1f, 1.2f)).engine.spillReady)
         }
     }
 

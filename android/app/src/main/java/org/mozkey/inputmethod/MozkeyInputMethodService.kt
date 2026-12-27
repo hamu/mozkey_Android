@@ -252,6 +252,7 @@ class MozkeyInputMethodService :
         keyboard.turnNumbersEnabled = prefs.turnNumbers
         keyboard.arteWordStroke = prefs.arteStrokeMode == ArteStrokeMode.WORD
         keyboard.wordDwellTiming = prefs.wordDwellTiming
+        keyboard.wordSpillDepth = prefs.wordSpillDepth
         // Trim flicks that start on the candidate bar are recognized by the keyboard.
         bar.trimTarget = keyboard
         keyboard.overflowTop = barHeight.toFloat()
@@ -487,6 +488,7 @@ class MozkeyInputMethodService :
                 keyboardView?.arteWordStroke = prefs.arteStrokeMode == ArteStrokeMode.WORD
             Prefs.KEY_WORD_DWELL_SECOND, Prefs.KEY_WORD_DWELL_THIRD ->
                 keyboardView?.wordDwellTiming = prefs.wordDwellTiming
+            Prefs.KEY_WORD_SPILL_DEPTH -> keyboardView?.wordSpillDepth = prefs.wordSpillDepth
             Prefs.KEY_SHOW_IME_SWITCH_KEY -> updateKeyboard()
             Prefs.KEY_KEYBOARD_HEIGHT -> keyboardView?.heightScale = prefs.keyboardHeightPercent / 100f
             Prefs.KEY_KEYBOARD_DOCK, Prefs.KEY_KEYBOARD_DOCK_WIDTH -> applyDock()
