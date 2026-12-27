@@ -18,12 +18,13 @@
 
     <string name="settings_input">入力</string>
     <string name="settings_kana_layout">かな配列</string>
-    <string name="settings_kana_layout_note">フリック: 12 キーのフリック入力。QWERTY: ローマ字入力。アルテ: 12 キーのローマ字配列で、子音キーから母音キーへ指を滑らせて離すと 1 文字（K→I で「き」、K→Y で「ky」）。子音キーを上・右にフリックすると濁音などの子音（K→右 で G）になり、そのまま母音へ滑らせられます。S キーを上（K）へフリックすると数字のテンキーになり、テンキーのキーを上下にフリックするとアルテに戻ります。</string>
+    <string name="settings_kana_layout_note">フリック: 12 キーのフリック入力。QWERTY: ローマ字入力。アルテ: 12 キーのローマ字配列で、子音キーから母音キーへ指を滑らせて離すと 1 文字（K→I で「き」、K→Y で「ky」）。子音キーを上・右にフリックすると濁音などの子音（K→右 で G）になり、そのまま母音へ滑らせられます。S キーを上（K）へフリックすると数字のテンキーになり、テンキーのキーを上下にフリックするとアルテに戻ります。アルテ改: キーの位置はアルテと同じで、G を K の上、F を K の右、Z を Y の左、M を I の左に移し（S の右 z・N の右 m も残ります）、単語なぞりで N を浅い角度で通っても入りやすくした配列です（L・Q はありません）。</string>
     <string name="settings_kana_layout_flick">フリック</string>
     <string name="settings_kana_layout_qwerty">QWERTY</string>
     <string name="settings_kana_layout_arte">アルテ</string>
+    <string name="settings_kana_layout_arte_kai">アルテ改</string>
     <string name="settings_arte_stroke">アルテのなぞり入力</string>
-    <string name="settings_arte_stroke_note">音節: 1 回のなぞりで 1 音節（K→Y→O→U で「きょう」）。単語: 単語をまるごと一筆書き（K→Y→O→U→T→O で「きょうと」）。曲がった所のキーが入り、まっすぐ通過したキーは入りません。止まって待つと文字が増え、外へはみ出して戻るとフリックの文字、キーの中で小さく円を描くと G・z・M・J が入ります。詳しくは下の「なぞり入力（単語）の使い方」を見てください。大きく外で離すと取り消し、書いた直後に ⌫ を左へはらうとなぞり 1 回分をまるごと消します。かな配列がアルテのときのみ有効です。</string>
+    <string name="settings_arte_stroke_note">音節: 1 回のなぞりで 1 音節（K→Y→O→U で「きょう」）。単語: 単語をまるごと一筆書き（K→Y→O→U→T→O で「きょうと」）。曲がった所のキーが入り、まっすぐ通過したキーは入りません。止まって待つと文字が増え、外へはみ出して戻るとフリックの文字、キーの中で小さく円を描くと G・z・M・J が入ります。詳しくは下の「なぞり入力（単語）の使い方」を見てください。大きく外で離すと取り消し、書いた直後に ⌫ を左へはらうとなぞり 1 回分をまるごと消します。かな配列がアルテ・アルテ改のときのみ有効です。</string>
     <string name="settings_arte_stroke_syllable">音節</string>
     <string name="settings_arte_stroke_word">単語</string>
     <string name="settings_word_dwell_second">止まり連打: 2つ目までの待ち %1$d ms</string>
@@ -60,6 +61,15 @@
     <string name="arte_help_subtitle">アルテ配列で、1 つの単語を指を離さずに書く方法</string>
     <string name="arte_help_intro">指をキーに置いてから離すまでが 1 つの単語です。下の図では、指の動きと、入った文字（下の行）を繰り返し再生します。図をタップすると一時停止・再開できます。</string>
 
+    <string name="arte_help_kai_title">アルテ改をお使いのとき</string>
+    <string name="arte_help_kai_text">下の図と説明はアルテ配列のものです。アルテ改では次のところが違います。
+
+・G は K から上へはみ出して戻る（円は不要）。K の中で円を描くと F（ふぁ・ふぃ…）。
+・Z は Y から左へ、M は I から左へはみ出して戻る。M は直前に曲がった I の代わりに入るので、「きも」のように I のすぐ後の M は一度指を離します。語中の「じゃ・じゅ・じょ」は Z ではみ出して Y に戻り、Y で少し止まります。
+・最初の文字は、S の右＝z、N の右＝m、K の上＝G、K の右＝F のフリックでも書けます。
+・N は中に入った時点で入り、まっすぐ通り抜けたときだけ消えます（となり・とれない が浅い角度でも書けます）。てんき のように完全にまっすぐ通るときは、今までどおり N で止まります。
+・L・Q はありません（ぁぃぅぇぉ は A の上＝X で入ります）。</string>
+
     <string name="arte_help_corner_title">1. 曲がったキーの文字が入る</string>
     <string name="arte_help_corner_text">入れたい文字のキーで向きを変えながら、指を離さずになぞります。向きを変えたキーと、最後に指を離したキーの文字が入ります。まっすぐ通り過ぎただけのキーは入りません。</string>
     <string name="arte_help_corner_kyouto">きょうと: K→Y→O→U→T→O。途中で通る N や E は、まっすぐ通り過ぎるので入りません。</string>
@@ -89,7 +99,7 @@
     <string name="arte_help_erase_example">きょうと・いきたい と 2 回なぞったあと、⌫ を 2 回はらう＝いきたい、きょうと の順に消える。</string>
 
     <string name="arte_help_modes_title">音節モードとの違い・設定</string>
-    <string name="arte_help_modes_text">音節モードは 1 回のなぞりで 1 音節（K→Y→O→U で「きょう」）、単語モードは指を離すまで 1 つの単語を続けて書けます（K→Y→O→U→T→O で「きょうと」）。\n\n使うには、設定の「入力」で「かな配列」を「アルテ」に、「アルテのなぞり入力」を「単語」にします。なぞっている間の線や組み立て中の文字の表示は、「フリック中に上下左右の文字を表示する」がオンのときに出ます。</string>
+    <string name="arte_help_modes_text">音節モードは 1 回のなぞりで 1 音節（K→Y→O→U で「きょう」）、単語モードは指を離すまで 1 つの単語を続けて書けます（K→Y→O→U→T→O で「きょうと」）。\n\n使うには、設定の「入力」で「かな配列」を「アルテ」（または「アルテ改」）に、「アルテのなぞり入力」を「単語」にします。なぞっている間の線や組み立て中の文字の表示は、「フリック中に上下左右の文字を表示する」がオンのときに出ます。</string>
     <string name="settings_alphabet_flick">英字を 12 キー(フリック)で入力</string>
     <string name="settings_alphabet_flick_note">オフのときは QWERTY です。URL・メール・パスワード欄でもこの設定に従います</string>
     <string name="settings_latin_variants">英字入力で大文字・全角の候補を出す</string>

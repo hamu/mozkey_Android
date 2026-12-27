@@ -167,6 +167,11 @@ class Key(
      * begin strokes ([StrokeEngine]), vowel keys are their targets. Null elsewhere.
      */
     val arte: ArteRole? = null,
+    /**
+     * アルテ改 (design new-layout §4.1 D): the word strokes register this key on entering
+     * its core, as Y, and drop it after a straight pass. Only アルテ改's N has it.
+     */
+    val arteEntry: Boolean = false,
 ) {
     val hasFlicks: Boolean get() = flicks.any { it != null }
 
@@ -212,6 +217,12 @@ enum class KeyboardMode {
     KANA_FLICK, KANA_QWERTY, KANA_ARTE,
 
     /**
+     * アルテ改 (design new-layout §3.1 A0 + §4.1 D): the アルテ keys in their places with
+     * other flicks (G = K up, F = K right, Z = Y left, M = I left) and N registered on entry.
+     */
+    KANA_ARTE_KAI,
+
+    /**
      * The アルテ 10-key digits (design §6.5, Phase 3), reached by the S up flick. A kana
      * mode: the digits go into the composition (half-width, MozcAsIs).
      */
@@ -223,7 +234,8 @@ enum class KeyboardMode {
 
     /** The kana keyboards: keys go through Mozc, and ⌫ / space edit the composition. */
     val isKana: Boolean
-        get() = this == KANA_FLICK || this == KANA_QWERTY || this == KANA_ARTE || this == KANA_ARTE_NUMBER
+        get() = this == KANA_FLICK || this == KANA_QWERTY || this == KANA_ARTE || this == KANA_ARTE_KAI ||
+            this == KANA_ARTE_NUMBER
 }
 
 object KeyboardLayouts {
@@ -232,6 +244,7 @@ object KeyboardLayouts {
         KeyboardMode.KANA_FLICK -> kanaFlick(showSwitchKey)
         KeyboardMode.KANA_QWERTY -> kanaQwerty(showSwitchKey)
         KeyboardMode.KANA_ARTE -> kanaArte(showSwitchKey)
+        KeyboardMode.KANA_ARTE_KAI -> kanaArteKai(showSwitchKey)
         KeyboardMode.KANA_ARTE_NUMBER -> kanaArteNumber(showSwitchKey)
         KeyboardMode.ALPHABET -> alphabet
         KeyboardMode.ALPHABET_FLICK -> if (showSwitchKey) alphabetFlickWithSwitch else alphabetFlickNoSwitch
@@ -349,6 +362,11 @@ object KeyboardLayouts {
     // 12-key area (ArteLayout.KEYS, design §2.1).
     private fun kanaArte(showSwitchKey: Boolean): KeyboardLayout =
         arteFrame(ArteLayout.KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false))
+
+    // ---- かな (アルテローマ字改) -----------------------------------------------
+    // The same frame around ArteLayout.KAI_KEYS (design new-layout §3.1 A0).
+    private fun kanaArteKai(showSwitchKey: Boolean): KeyboardLayout =
+        arteFrame(ArteLayout.KAI_KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false))
 
     // ---- かな (アルテ・テンキー) ------------------------------------------------
     // The same function key columns around the phone-order digits (ArteLayout.NUMBER_KEYS,

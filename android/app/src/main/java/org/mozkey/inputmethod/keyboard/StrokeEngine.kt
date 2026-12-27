@@ -109,6 +109,12 @@ class StrokeEngine(
          * (U → 。〜, …), fired as plain flicks where [flicks] has no consonant.
          */
         val plain: List<KeyAction?> = NO_ACTIONS,
+        /**
+         * アルテ改 (design new-layout §4.1 D, [Key.arteEntry]): [WordStrokeEngine]
+         * registers the cell on entering its core and drops it after a straight pass,
+         * as Y. Only アルテ改's N; the syllable strokes do not read it.
+         */
+        val entryRegisters: Boolean = false,
     ) {
         val centerX: Float get() = (area.left + area.right) / 2f
         val centerY: Float get() = (area.top + area.bottom) / 2f

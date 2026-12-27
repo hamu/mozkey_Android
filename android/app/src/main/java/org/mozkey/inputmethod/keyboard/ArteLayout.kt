@@ -41,7 +41,8 @@ object ArteLayout {
     private fun key(
         label: String, code: Char, role: ArteRole,
         left: Flick? = null, up: Flick? = null, right: Flick? = null, down: Flick? = null,
-    ) = Key(label, KeyAction.MozcChar(code.code), listOf(left, up, right, down), arte = role)
+        entry: Boolean = false,
+    ) = Key(label, KeyAction.MozcChar(code.code), listOf(left, up, right, down), arte = role, arteEntry = entry)
 
     /**
      * The horizontal flicks between the bottom-row vowels, keyed by (from, to) vowel:
@@ -148,6 +149,51 @@ object ArteLayout {
     )
 
     /**
+     * アルテローマ字改 (design new-layout §3.1 A0, §5.1 "D-A0"): every key where it is in
+     * [KEYS], with the flicks moved so that no loop (W3) is needed for G Z M in a word:
+     *
+     * ```
+     *   A (左 c・上 X)            K (上 G・右 F)   H (上 P・右 B)
+     *   Y (左 Z)                  S (右 z・上 123) T (右 D)
+     *   I (左 M)                  N (右 m)         R (上 J・右 W)
+     *   U (左 v・右 。・下 〜)    E (左 ！・右 、・下 （)   O (左 ？・右 ー・下 ）)
+     * ```
+     *
+     * G is K's up flick (out of the 12 keys: a spill in a word), F K's right (inward: a
+     * loop, only for ふぁ・ふぃ…). Z is Y's left and M is I's left (spills); S → right = z
+     * and N → right = m stay for the first letter's latch (the same letter in two
+     * places). L and Q are gone (no word is spelt with them; ぁ ぃ … stay on A → up = X).
+     * N is registered on entering its core like Y ([Key.arteEntry], design §4.1 D): the
+     * word strokes keep an N crossed at a shallow angle (となり, とれない).
+     */
+    val KAI_KEYS: List<List<Key>> = listOf(
+        listOf(
+            key("A", 'a', ArteRole.VOWEL, left = letter("c", 'c'), up = letter("X", 'x')),
+            key("K", 'k', ArteRole.CONSONANT, up = letter("G", 'g'), right = letter("F", 'f')),
+            key("H", 'h', ArteRole.CONSONANT, up = letter("P", 'p'), right = letter("B", 'b')),
+        ),
+        listOf(
+            key("Y", 'y', ArteRole.Y, left = letter("Z", 'z')),
+            key("S", 's', ArteRole.CONSONANT, up = NUMBER_SWITCH, right = letter("z", 'z')),
+            key("T", 't', ArteRole.CONSONANT, right = letter("D", 'd')),
+        ),
+        listOf(
+            key("I", 'i', ArteRole.VOWEL, left = letter("M", 'm')),
+            key("N", 'n', ArteRole.CONSONANT, right = letter("m", 'm'), entry = true),
+            key("R", 'r', ArteRole.CONSONANT, up = letter("J", 'j'), right = letter("W", 'w')),
+        ),
+        KEYS[3],
+    )
+
+    /**
+     * アルテ改: the flick consonants of vowel keys that are consonants of a word (I → left
+     * = M), not a small kana after the vowel as c X v are (かぁ): spilled out of the 12 keys
+     * in a word stroke they replace the vowel the corner registered (はま = H → A → I, out
+     * left, → A), as on a consonant key ([WordStrokeEngine], design new-layout §3.1 A0).
+     */
+    const val KAI_VOWEL_KEY_CONSONANTS = "m"
+
+    /**
      * Flick consonants after which Y is not a target: the QWERTY mobile table has no
      * "qy…" row at all (Q → Y → A would enter "qや"). x l c v have their rows
      * (xya = ゃ, lya = ゃ, cya = ちゃ, vya = ゔゃ).
@@ -175,7 +221,10 @@ object ArteLayout {
             listOf(null, null, null, null)
         }
         val upSwitch = if (role == ArteRole.CONSONANT) key.flicks.getOrNull(Key.UP)?.action as? KeyAction.Function else null
-        return StrokeEngine.Cell(area, role, letter, flicks, flicksStroke = true, upSwitch = upSwitch, plain = plain)
+        return StrokeEngine.Cell(
+            area, role, letter, flicks, flicksStroke = true, upSwitch = upSwitch, plain = plain,
+            entryRegisters = key.arteEntry,
+        )
     }
 
     /** Whether a touch on [cell] is followed by [StrokeEngine]: consonant keys, Y, and vowel keys with a flick consonant (A I U). */

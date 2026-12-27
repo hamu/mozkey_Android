@@ -42,7 +42,7 @@ object StrokeAnalysis {
 
     /**
      * The cells that got a letter: the start, corners registered, rests, spills, loops
-     * and Y on entry (a Y dropped later as a straight pass is still listed: it was
+     * and Y (アルテ改: N) on entry (a Y dropped later as a straight pass is still listed: it was
      * registered for a while; the event list shows the drop).
      */
     fun registeredCells(r: StrokeRecord): Set<Int> {
@@ -51,7 +51,8 @@ object StrokeAnalysis {
         for (c in r.corners) if (c.outcome == CornerOutcome.REGISTERED && c.cell >= 0) out.add(c.cell)
         for (e in r.events) {
             when (e.kind) {
-                StrokeEventKind.REST, StrokeEventKind.SPILL, StrokeEventKind.LOOP, StrokeEventKind.Y_ENTER ->
+                StrokeEventKind.REST, StrokeEventKind.SPILL, StrokeEventKind.LOOP, StrokeEventKind.Y_ENTER,
+                StrokeEventKind.N_ENTER ->
                     if (e.cell >= 0) out.add(e.cell)
                 else -> {}
             }
@@ -165,8 +166,9 @@ object StrokeAnalysis {
         StrokeEventKind.LOOP_MISS -> "◯$count%"
         StrokeEventKind.SPILL_MISS -> "張不足"
         StrokeEventKind.Y_DROP -> "Y素通り"
+        StrokeEventKind.N_DROP -> "N素通り"
         StrokeEventKind.CLEAR -> "取消"
-        StrokeEventKind.Y_ENTER -> null
+        StrokeEventKind.Y_ENTER, StrokeEventKind.N_ENTER -> null
     }
 
     /** One line per corner / event / near miss, in time order, for the detail screen. */

@@ -70,6 +70,12 @@ enum class StrokeEventKind(val code: Char, val label: String) {
     /** Y dropped: the path went straight through it. */
     Y_DROP('Z', "Y 素通り"),
 
+    /** アルテ改 (design new-layout §4.1 D): N registered on entry. */
+    N_ENTER('N', "N 進入"),
+
+    /** アルテ改: N dropped, the path went straight through it. */
+    N_DROP('D', "N 素通り"),
+
     /** Syllable mode: the elements dropped by resting back on the key. */
     CLEAR('C', "取り消し"),
 
