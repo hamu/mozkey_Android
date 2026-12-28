@@ -83,6 +83,13 @@ class SettingsActivity : Activity() {
                 block.controls.forEach { it.isEnabled = enabled }
             }
         }
+        // 機能キーの幅: the アルテ frames (and their 10-key) only, so greyed out with the other layouts.
+        val functionKeyWidthBlock = functionKeyWidthBlock()
+        fun refreshFunctionKeyWidth() {
+            val enabled = prefs.kanaLayout.functionKeyWidthApplies
+            ui.setRowEnabled(functionKeyWidthBlock.row, enabled)
+            functionKeyWidthBlock.controls.forEach { it.isEnabled = enabled }
+        }
         // アルテ strokes: syllable (default) or a whole word (design §17); アルテ only.
         val arteStrokeModes = listOf(ArteStrokeMode.SYLLABLE, ArteStrokeMode.WORD)
         val arteStrokeRow = ui.choiceRow(
@@ -120,6 +127,7 @@ class SettingsActivity : Activity() {
             ui.setRowEnabled(turnNumbersRow, layout.turnSettingsApply && turnFlickOn)
             ui.setRowEnabled(arteStrokeRow, layout.arteSettingsApply)
             refreshWordDwell()
+            refreshFunctionKeyWidth()
         }
         turnFlickRow = ui.toggleRow(
             getString(R.string.settings_turn_flick), getString(R.string.settings_turn_flick_note),
@@ -151,6 +159,7 @@ class SettingsActivity : Activity() {
         content.addView(
             ui.card(
                 kanaLayoutRow,
+                functionKeyWidthBlock.row,
                 arteStrokeRow,
                 *dwellBlocks.map { it.row }.toTypedArray(),
                 arteHelpRow,
@@ -579,6 +588,23 @@ class SettingsActivity : Activity() {
         resetText = R.string.settings_word_dwell_reset,
         note = R.string.settings_word_spill_depth_note,
     ) { prefs.wordSpillDepthPercent = it }
+
+    /**
+     * 機能キーの幅 ([FunctionKeyWidth]): the function key columns of アルテ, アルテ改,
+     * アルテ改2 and the 10-key, 70–110 % of each layout's standard in steps of 5 (default
+     * 100, the look before the setting). Saved on release; the service lays the open
+     * keyboard out again, and the guide and the stroke debug figures take the placed keys.
+     */
+    private fun functionKeyWidthBlock(): SliderBlock = stepSliderBlock(
+        minValue = FunctionKeyWidth.MIN_PERCENT,
+        maxValue = FunctionKeyWidth.MAX_PERCENT,
+        step = FunctionKeyWidth.STEP_PERCENT,
+        defaultValue = FunctionKeyWidth.DEFAULT_PERCENT,
+        initial = prefs.functionKeyWidthPercent,
+        labelFormat = R.string.settings_function_key_width,
+        resetText = R.string.settings_function_key_width_reset,
+        note = R.string.settings_function_key_width_note,
+    ) { prefs.functionKeyWidthPercent = it }
 
     private class SliderBlock(val row: View, val controls: List<View>)
 

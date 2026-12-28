@@ -264,6 +264,18 @@ class Prefs(context: Context) {
     val wordSpillDepth: Float
         get() = spillDepthOf(wordSpillDepthPercent)
 
+    /**
+     * 機能キーの幅: the function key columns of the アルテ keyboards and the 10-key, in % of
+     * their standard (70–110, steps of 5, default 100; [FunctionKeyWidth]).
+     */
+    var functionKeyWidthPercent: Int
+        get() = FunctionKeyWidth.read(raw)
+        set(value) = FunctionKeyWidth.write(raw, value)
+
+    /** The function key scale the layouts take (the setting above / 100). */
+    val functionKeyScale: Float
+        get() = FunctionKeyWidth.scaleOf(functionKeyWidthPercent)
+
     /** Shows the key that switches to another input method (the globe key). */
     var showImeSwitchKey: Boolean
         get() = raw.getBoolean(KEY_SHOW_IME_SWITCH_KEY, true)
@@ -284,6 +296,7 @@ class Prefs(context: Context) {
         const val KEY_INCOGNITO = "incognito"
         const val KEY_PHRASE_HISTORY = "phrase_history"
         const val KEY_SHOW_IME_SWITCH_KEY = "show_ime_switch_key"
+        const val KEY_FUNCTION_KEY_WIDTH = FunctionKeyWidth.KEY
         const val KEY_STROKE_DEBUG = "stroke_debug"
         const val KEY_KEYBOARD_HEIGHT = "keyboard_height_percent"
         const val KEY_FLICK_PREVIEW = "flick_preview"

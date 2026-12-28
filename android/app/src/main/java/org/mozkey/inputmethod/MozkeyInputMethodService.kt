@@ -489,7 +489,8 @@ class MozkeyInputMethodService :
             Prefs.KEY_WORD_DWELL_SECOND, Prefs.KEY_WORD_DWELL_THIRD ->
                 keyboardView?.wordDwellTiming = prefs.wordDwellTiming
             Prefs.KEY_WORD_SPILL_DEPTH -> keyboardView?.wordSpillDepth = prefs.wordSpillDepth
-            Prefs.KEY_SHOW_IME_SWITCH_KEY -> updateKeyboard()
+            // 機能キーの幅 changes the アルテ frames' key weights: lay the keys out again.
+            Prefs.KEY_SHOW_IME_SWITCH_KEY, Prefs.KEY_FUNCTION_KEY_WIDTH -> updateKeyboard()
             Prefs.KEY_KEYBOARD_HEIGHT -> keyboardView?.heightScale = prefs.keyboardHeightPercent / 100f
             Prefs.KEY_KEYBOARD_DOCK, Prefs.KEY_KEYBOARD_DOCK_WIDTH -> applyDock()
             Prefs.KEY_ZENZ, Prefs.KEY_LIVE_CONVERSION -> {
@@ -1210,7 +1211,7 @@ class MozkeyInputMethodService :
 
     private fun updateKeyboard() {
         val keyboard = keyboardView ?: return
-        keyboard.setLayout(KeyboardLayouts.forMode(mode, prefs.showImeSwitchKey))
+        keyboard.setLayout(KeyboardLayouts.forMode(mode, prefs.showImeSwitchKey, prefs.functionKeyScale))
         keyboard.setShifted(shift != ShiftState.OFF, locked = shift == ShiftState.LOCKED)
         updateDynamicLabels()
     }

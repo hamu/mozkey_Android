@@ -206,9 +206,24 @@ object ArteLayout {
      * (+8.7 %). On a 350 dp row the keys go 52.5 → 57.1 dp and the function keys
      * 70 → 60.9 dp; side-docked (210 dp) 31.5 → 34.2 dp and 42 → 36.5 dp. The function keys
      * stay a little wider than the main keys. Only アルテ改2: アルテ, アルテ改 and the 10-key
-     * keep weight 1.
+     * keep weight 1. Both are the standard of the 機能キーの幅 setting ([functionScale]).
      */
     const val ZIGZAG_FUNCTION_WEIGHT = 0.8f
+
+    /**
+     * 機能キーの幅 (setting, 2026-12-28): the function key columns of アルテ, アルテ改,
+     * アルテ改2 and the 10-key weigh their standard weight (1, アルテ改2 [ZIGZAG_FUNCTION_WEIGHT])
+     * × a scale from [MIN_FUNCTION_SCALE] to [MAX_FUNCTION_SCALE]; 1 keeps the standard.
+     * The range keeps the main keys wide: on a 350 dp row at the widest scale they lose
+     * under 4 % (アルテ 70 → 67.3 dp, アルテ改2 57.1 → 55.1 dp), and side-docked (210 dp)
+     * at the narrowest the function keys are still 28.5 dp (アルテ改2).
+     */
+    const val MIN_FUNCTION_SCALE = 0.7f
+    const val MAX_FUNCTION_SCALE = 1.1f
+
+    /** [scale] within [MIN_FUNCTION_SCALE]..[MAX_FUNCTION_SCALE] (anything not a number reads as 1). */
+    fun functionScale(scale: Float): Float =
+        if (scale.isNaN()) 1f else scale.coerceIn(MIN_FUNCTION_SCALE, MAX_FUNCTION_SCALE)
 
     private fun zigzag(
         label: String, code: Char, role: ArteRole,

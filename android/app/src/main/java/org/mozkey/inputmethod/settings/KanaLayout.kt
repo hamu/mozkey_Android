@@ -29,6 +29,12 @@ enum class KanaLayout(val stored: String, val mode: KeyboardMode) {
     val arteSettingsApply: Boolean get() = isArte
 
     /**
+     * The 機能キーの幅 setting acts on the アルテ frames (アルテ, アルテ改, アルテ改2 and the
+     * 10-key reached from them) only; greyed out with the flick and QWERTY layouts.
+     */
+    val functionKeyWidthApplies: Boolean get() = isArte
+
+    /**
      * The trim flick setting row is active: with the flick layout while the turn flick
      * is on (as before), and with アルテ whatever the turn flick setting (owner's
      * decision 8, Phase 3). The same rule as [org.mozkey.inputmethod.keyboard.KeyboardLayout.trimActive].
