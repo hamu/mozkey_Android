@@ -516,7 +516,7 @@ class WordStrokeEngine(
             setHead()
         }
         // Still in the tap zone the finger has not left the key: on a key narrower than
-        // the tap zone (アルテ改2 side-docked, 28.5 dp cells: hold edge 17.25 dp < 18 dp)
+        // the tap zone (e.g. 28.5 dp cells, アルテ改2 on a narrow side dock: hold edge 17.25 dp < 18 dp)
         // a point between the two would otherwise skip the latch (E → F, M → V, D → B).
         if (!leftOrigin && !inZone && !inHold(origin, x, y)) leftOrigin = true
         if (loopBoxCell >= 0 && loopBoxDistance(x, y) > 2 * thresholds.turn) loopBoxCell = -1

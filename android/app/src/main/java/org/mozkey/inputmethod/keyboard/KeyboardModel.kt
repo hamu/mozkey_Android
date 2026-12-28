@@ -272,9 +272,9 @@ object KeyboardLayouts {
 
     /** The IME-switch slot: the real key, or an inert blank key that keeps the
      *  layout's geometry unchanged when the switch key is hidden. */
-    private fun switchKeySlot(showSwitchKey: Boolean): Key =
-        if (showSwitchKey) fn(LABEL_SWITCH_IME, FunctionKey.SWITCH_IME)
-        else Key("", KeyAction.Function(FunctionKey.NONE), functional = true)
+    private fun switchKeySlot(showSwitchKey: Boolean, weight: Float = 1f): Key =
+        if (showSwitchKey) fn(LABEL_SWITCH_IME, FunctionKey.SWITCH_IME, weight = weight)
+        else Key("", KeyAction.Function(FunctionKey.NONE), weight = weight, functional = true)
 
     private fun text(label: String, weight: Float = 1f) = Key(label, KeyAction.Text(label), weight = weight)
 
@@ -377,10 +377,14 @@ object KeyboardLayouts {
 
     // ---- かな (アルテローマ字改2) ----------------------------------------------
     // The same frame around ArteLayout.ZIGZAG_KEYS (design new-layout §8.7): four keys of
-    // weight 0.75 per row where アルテ has three of weight 1, so the function key columns
-    // and the keyboard height stay as they are (and the side dock narrows all alike).
+    // weight 0.75 per row where アルテ has three of weight 1, and slimmer function key
+    // columns (ArteLayout.ZIGZAG_FUNCTION_WEIGHT) so the main keys get wider. The height
+    // stays as it is, and the side dock narrows all alike.
     private fun kanaArteZigzag(showSwitchKey: Boolean): KeyboardLayout =
-        arteFrame(ArteLayout.ZIGZAG_KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false))
+        arteFrame(
+            ArteLayout.ZIGZAG_KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false),
+            functionWeight = ArteLayout.ZIGZAG_FUNCTION_WEIGHT,
+        )
 
     // ---- かな (アルテ・テンキー) ------------------------------------------------
     // The same function key columns around the phone-order digits (ArteLayout.NUMBER_KEYS,
@@ -389,17 +393,20 @@ object KeyboardLayouts {
     private fun kanaArteNumber(showSwitchKey: Boolean): KeyboardLayout =
         arteFrame(ArteLayout.NUMBER_KEYS, showSwitchKey, trim = null)
 
-    private fun arteFrame(k: List<List<Key>>, showSwitchKey: Boolean, trim: TrimSpec?): KeyboardLayout {
+    private fun arteFrame(
+        k: List<List<Key>>, showSwitchKey: Boolean, trim: TrimSpec?, functionWeight: Float = 1f,
+    ): KeyboardLayout {
+        val w = functionWeight
         return KeyboardLayout(
             rowHeightDp = 54f,
             trim = trim,
             rows = listOf(
-                listOf(switchKeySlot(showSwitchKey)) + k[0] +
-                    fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, repeatable = true),
-                listOf(fn("←", FunctionKey.LEFT, repeatable = true)) + k[1] +
-                    fn("→", FunctionKey.RIGHT, repeatable = true),
-                listOf(fn("記号", FunctionKey.MODE_SYMBOL)) + k[2] + fn(LABEL_SPACE, FunctionKey.SPACE),
-                listOf(fn("ABC", FunctionKey.MODE_ALPHABET)) + k[3] + fn(LABEL_ENTER, FunctionKey.ENTER),
+                listOf(switchKeySlot(showSwitchKey, w)) + k[0] +
+                    fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, weight = w, repeatable = true),
+                listOf(fn("←", FunctionKey.LEFT, weight = w, repeatable = true)) + k[1] +
+                    fn("→", FunctionKey.RIGHT, weight = w, repeatable = true),
+                listOf(fn("記号", FunctionKey.MODE_SYMBOL, weight = w)) + k[2] + fn(LABEL_SPACE, FunctionKey.SPACE, weight = w),
+                listOf(fn("ABC", FunctionKey.MODE_ALPHABET, weight = w)) + k[3] + fn(LABEL_ENTER, FunctionKey.ENTER, weight = w),
             ),
         )
     }

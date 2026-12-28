@@ -18,9 +18,11 @@ import kotlin.math.sin
  * along the bottom and E above A, G Z M keys of their own, P V (M up / left), H (K up),
  * B (D right), x (A left), ー (O right) out of the keys, F the only loop (E right).
  * The same synthetic paths as ArteKaiTest (1 px = 1 dp, the default flick threshold, the
- * keys placed as KeyboardView does with 3 dp gaps): the function keys 70 dp wide and
- * the keys 52.5 × 54 (210 dp of keys, design §8.3), side-docked 42 dp and 31.5 × 54
- * (126 dp). The checks on アルテ / アルテ改 show those layouts are unchanged.
+ * keys placed as KeyboardView does with 3 dp gaps) on a 350 dp row (side-docked 210 dp):
+ * the function keys weigh [ArteLayout.ZIGZAG_FUNCTION_WEIGHT] (0.8), so a row weighs 4.6,
+ * the function keys are 60.9 dp wide and the keys 57.1 × 54 (side-docked 36.5 dp and
+ * 34.2 × 54). [narrow] keeps the former side-docked size (31.5 dp keys) for the narrow-key
+ * checks. The checks on アルテ / アルテ改 show those layouts are unchanged.
  */
 class ArteZigzagTest {
 
@@ -101,7 +103,7 @@ class ArteZigzagTest {
             return to(c.centerX + fx * c.width, c.centerY + fy * c.height)
         }
 
-        /** Out of the keys from the middle of [label] toward [side], [depth] × the function key width past their edge (W2). */
+        /** Out of the keys from the middle of [label] toward [side], [depth] × the unit width (アルテ's key) past their edge (W2). */
         fun out(label: String, side: Int, depth: Float = 0.4f): Word {
             val c = grid.cell(label)
             val d = depth * grid.w
@@ -183,8 +185,15 @@ class ArteZigzagTest {
         fun up(): String = release().romaji
     }
 
-    private val standard = Grid(70f, 54f)
-    private val docked = Grid(42f, 54f)
+    /** The unit width KeyboardView gives a row of [rowWidth] dp (all アルテ改2 rows weigh the same). */
+    private fun unit(rowWidth: Float): Float =
+        rowWidth / KeyboardLayouts.forMode(KeyboardMode.KANA_ARTE_ZIGZAG).rows[0].sumOf { it.weight.toDouble() }.toFloat()
+
+    private val standard = Grid(unit(350f), 54f)
+    private val docked = Grid(unit(210f), 54f)
+
+    /** Keys of 31.5 dp (28.5 dp cells, less the gaps), as side-docked before the function keys slimmed. */
+    private val narrow = Grid(42f, 54f)
     private val both = listOf(standard, docked)
 
     private val two = WordStrokeEngine.dwellUntil(2) + 20
@@ -261,15 +270,20 @@ class ArteZigzagTest {
         assertTrue(KeyboardMode.KANA_ARTE_ZIGZAG.isKana)
         assertFalse(KeyboardMode.KANA_ARTE_ZIGZAG.isAlphabet)
         assertEquals(16, zigzag.rows.flatten().count { it.arte != null })
-        // The same function key columns, widths and height as アルテ: the four keys take the width of three.
+        // The same function key columns and height as アルテ, the columns slimmer (0.8 for 1):
+        // the four keys take the width of three, so a row weighs 4.6 where アルテ's weighs 5.
+        assertEquals(0.8f, ArteLayout.ZIGZAG_FUNCTION_WEIGHT)
         assertEquals(arte.rowHeightDp, zigzag.rowHeightDp)
         assertEquals(arte.rows.size, zigzag.rows.size)
         assertEquals(
-            arte.rows.map { row -> row.filter { it.functional }.map { it.label to it.weight } },
-            zigzag.rows.map { row -> row.filter { it.functional }.map { it.label to it.weight } },
+            arte.rows.map { row -> row.filter { it.functional }.map { it.label } },
+            zigzag.rows.map { row -> row.filter { it.functional }.map { it.label } },
         )
         for ((a, z) in arte.rows.zip(zigzag.rows)) {
-            assertEquals(a.sumOf { it.weight.toDouble() }, z.sumOf { it.weight.toDouble() }, 1e-6)
+            assertTrue(a.filter { it.functional }.all { it.weight == 1f })
+            assertTrue(z.filter { it.functional }.all { it.weight == ArteLayout.ZIGZAG_FUNCTION_WEIGHT })
+            assertEquals(5.0, a.sumOf { it.weight.toDouble() }, 1e-6)
+            assertEquals(4.6, z.sumOf { it.weight.toDouble() }, 1e-6)
             assertTrue(z.first().functional && z.last().functional)
         }
         // アルテ's trim flick, with or without the turn flick.
@@ -280,12 +294,16 @@ class ArteZigzagTest {
         for (switchKey in listOf(true, false)) {
             val l = KeyboardLayouts.forMode(KeyboardMode.KANA_ARTE_ZIGZAG, switchKey)
             assertEquals(arte.rows.map { it.size + 1 }, l.rows.map { it.size })
+            for (row in l.rows) assertEquals(4.6, row.sumOf { it.weight.toDouble() }, 1e-6)
         }
-        // The cells as KeyboardView places them: 52.5 dp keys (31.5 dp side-docked), less the gaps.
-        assertEquals(49.5f, standard.cell("K").width, 1e-3f)
-        assertEquals(28.5f, docked.cell("K").width, 1e-3f)
-        assertEquals(71.5f, standard.cell("M").area.left, 1e-3f)
-        assertEquals(278.5f, standard.cell("O").area.right, 1e-3f)
+        // The cells as KeyboardView places them on 350 dp: 57.07 dp keys behind 60.87 dp
+        // function keys (side-docked on 210 dp: 34.24 / 36.52 dp), less the gaps.
+        assertEquals(350f / 4.6f, standard.w, 1e-3f)
+        assertEquals(54.065f, standard.cell("K").width, 1e-3f)
+        assertEquals(31.239f, docked.cell("K").width, 1e-3f)
+        assertEquals(62.370f, standard.cell("M").area.left, 1e-3f)
+        assertEquals(287.630f, standard.cell("O").area.right, 1e-3f)
+        assertEquals(350f - 1.5f - standard.cell("O").area.right, standard.cell("M").area.left - 1.5f, 1e-3f)
     }
 
     /** アルテ and アルテ改 keep their 12 keys of weight 1, and none of their vowel keys has an inward letter flick. */
@@ -295,6 +313,7 @@ class ArteZigzagTest {
             val layout = KeyboardLayouts.forMode(mode)
             assertEquals(mode.name, 12, layout.rows.flatten().count { it.arte != null })
             assertTrue(mode.name, layout.rows.flatten().filter { it.arte != null }.all { it.weight == 1f })
+            assertTrue(mode.name, layout.rows.flatten().filter { it.functional }.all { it.weight == 1f })
             for (w in listOf(70f, 42f)) {
                 val g = Grid(w, 54f, mode)
                 for (c in g.cells.filter { it.role == ArteRole.VOWEL }) {
@@ -332,14 +351,15 @@ class ArteZigzagTest {
     }
 
     /**
-     * Side-docked the keys are 28.5 dp wide: the hold edge (14.25 + 3 dp) lies inside the
-     * tap zone (18 dp). A slow flick with a point between the two (17.6 dp) still latches
-     * the sideways letters (M → V, D → B, A → x), and a release there is still the tap.
+     * On keys 28.5 dp wide ([narrow]: side-docked before the function keys slimmed, or a
+     * narrower screen) the hold edge (14.25 + 3 dp) lies inside the tap zone (18 dp). A slow
+     * flick with a point between the two (17.6 dp) still latches the sideways letters
+     * (M → V, D → B, A → x), and a release there is still the tap.
      */
     @Test
     fun aSlowSidewaysFlickOnTheNarrowKeysLatches() {
-        assertTrue(docked.cell("M").width / 2 + 3f < 17.6f)
-        for (g in both) {
+        assertTrue(narrow.cell("M").width / 2 + 3f < 17.6f)
+        for (g in both + narrow) {
             assertEquals("$g", "va", Word(g, "M").by(-17.6f, 0f).by(-12.4f, 0f).path("A").up())
             assertEquals("$g", "v", Word(g, "M").by(-17.6f, 0f).by(-12.4f, 0f).up())
             assertEquals("$g", "ba", Word(g, "D").by(17.6f, 0f).by(12.4f, 0f).path("A").up())

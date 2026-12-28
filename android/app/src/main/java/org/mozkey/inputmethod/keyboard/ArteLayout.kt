@@ -195,10 +195,20 @@ object ArteLayout {
 
     /**
      * The key weight of アルテ改2's 4 × 4 keys: four of them take the width of アルテ's
-     * three (weight 1), so the function key columns keep their width (design new-layout
-     * §8.3: 210 dp → 52.5 dp keys, side dock 126 dp → 31.5 dp).
+     * three (weight 1; design new-layout §8.3).
      */
     const val ZIGZAG_KEY_WEIGHT = 0.75f
+
+    /**
+     * The weight of アルテ改2's function key columns (アルテ's are 1). The owner asked for
+     * wider main keys (2026-12-28): the function keys give up a little of their width, so a
+     * row weighs 0.8 + 4 × 0.75 + 0.8 = 4.6 instead of 5 and the 4 × 4 keys grow by 5 / 4.6
+     * (+8.7 %). On a 350 dp row the keys go 52.5 → 57.1 dp and the function keys
+     * 70 → 60.9 dp; side-docked (210 dp) 31.5 → 34.2 dp and 42 → 36.5 dp. The function keys
+     * stay a little wider than the main keys. Only アルテ改2: アルテ, アルテ改 and the 10-key
+     * keep weight 1.
+     */
+    const val ZIGZAG_FUNCTION_WEIGHT = 0.8f
 
     private fun zigzag(
         label: String, code: Char, role: ArteRole,
