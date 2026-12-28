@@ -238,6 +238,6 @@ class StrokeTraceView(context: Context, private val ui: Ui) : View(context) {
         private val PASSED_COLOR = 0xFF5A8DEE.toInt()
         private val IGNORED_COLOR = 0xFFD9534F.toInt()
         private val NEAR_COLOR = 0xFFF0932B.toInt()
-        private val LETTER_EVENTS = setOf(StrokeEventKind.REST, StrokeEventKind.SPILL, StrokeEventKind.LOOP, StrokeEventKind.Y_ENTER)
+        private val LETTER_EVENTS = setOf(StrokeEventKind.REST, StrokeEventKind.SPILL, StrokeEventKind.LOOP, StrokeEventKind.Y_ENTER, StrokeEventKind.N_ENTER)
     }
 }

@@ -48,7 +48,12 @@ class LayoutTrimTest {
     @Test
     fun otherLayoutsHaveNoTrim() {
         for (mode in KeyboardMode.entries) {
-            if (mode == KeyboardMode.KANA_FLICK || mode == KeyboardMode.KANA_ARTE) continue
+            // アルテ改 and アルテ改2 have アルテ's trim (ArteKaiTest, ArteZigzagTest).
+            if (mode == KeyboardMode.KANA_FLICK || mode == KeyboardMode.KANA_ARTE || mode == KeyboardMode.KANA_ARTE_KAI ||
+                mode == KeyboardMode.KANA_ARTE_ZIGZAG
+            ) {
+                continue
+            }
             for (switchKey in listOf(true, false)) {
                 val l = layout(mode, switchKey)
                 assertNull(mode.name, l.trim)

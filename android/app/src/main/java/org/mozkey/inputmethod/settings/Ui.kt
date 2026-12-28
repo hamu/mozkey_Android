@@ -273,13 +273,15 @@ class Ui(private val context: Context) {
     /**
      * One-of-several choice: a title over a row of equal-width pills, the chosen
      * one filled with the accent color. Tapping a pill selects it and calls
-     * [onChange] with its index (only when the choice actually changes).
+     * [onChange] with its index (only when the choice actually changes). With more
+     * labels than [perRow], the pills wrap onto further rows of the same pill width.
      */
     fun choiceRow(
         title: String,
         subtitle: String?,
         labels: List<String>,
         selected: Int,
+        perRow: Int = labels.size,
         onChange: (Int) -> Unit,
     ): LinearLayout {
         val pills = ArrayList<TextView>(labels.size)
@@ -292,11 +294,18 @@ class Ui(private val context: Context) {
                 pill.background = pillBackground(if (on) accent else divider)
             }
         }
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(10f), 0, 0)
-        }
+        val columns = perRow.coerceIn(1, maxOf(1, labels.size))
+        val rows = ArrayList<LinearLayout>()
         labels.forEachIndexed { index, label ->
+            if (index % columns == 0) {
+                rows.add(
+                    LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        setPadding(0, dp(if (index == 0) 10f else 8f), 0, 0)
+                    },
+                )
+            }
+            val row = rows.last()
             val pill = pill(label, divider, text) {
                 if (current != index) {
                     current = index
@@ -310,11 +319,18 @@ class Ui(private val context: Context) {
             }
             pills.add(pill)
             row.addView(pill, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (index > 0) marginStart = dp(8f)
+                if (index % columns > 0) marginStart = dp(8f)
             })
         }
+        // A short last row keeps the pill width of the rows above: empty space after its pills.
+        val last = rows.lastOrNull()
+        if (last != null && rows.size > 1) {
+            repeat(columns - last.childCount) {
+                last.addView(View(context), LinearLayout.LayoutParams(0, 0, 1f).apply { marginStart = dp(8f) })
+            }
+        }
         paint()
-        return block(titleBlock(title, subtitle), row)
+        return block(titleBlock(title, subtitle), *rows.toTypedArray())
     }
 
     private companion object {

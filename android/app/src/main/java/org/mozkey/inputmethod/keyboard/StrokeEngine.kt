@@ -109,6 +109,12 @@ class StrokeEngine(
          * (U → 。〜, …), fired as plain flicks where [flicks] has no consonant.
          */
         val plain: List<KeyAction?> = NO_ACTIONS,
+        /**
+         * アルテ改 (design new-layout §4.1 D, [Key.arteEntry]): [WordStrokeEngine]
+         * registers the cell on entering its core and drops it after a straight pass,
+         * as Y. Only アルテ改's N; the syllable strokes do not read it.
+         */
+        val entryRegisters: Boolean = false,
     ) {
         val centerX: Float get() = (area.left + area.right) / 2f
         val centerY: Float get() = (area.top + area.bottom) / 2f
@@ -305,7 +311,10 @@ class StrokeEngine(
         // Classified before leftOrigin is updated: a fast flick whose first point is
         // already past the key's edge still latches.
         if (!inZone && !leftOrigin) classify(dx, dy)
-        if (!leftOrigin && !inHold(origin, x, y)) leftOrigin = true
+        // Still in the tap zone the finger has not left the key: on a key narrower than
+        // the tap zone (e.g. 28.5 dp cells, アルテ改2 on a narrow side dock: hold edge 17.25 dp < 18 dp)
+        // a point between the two would otherwise skip the latch (E → F, M → V, D → B).
+        if (!leftOrigin && !inZone && !inHold(origin, x, y)) leftOrigin = true
         trackCorner(x, y, time)
         trackY(x, y, time)
         updateTarget(time)

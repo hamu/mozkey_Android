@@ -167,6 +167,11 @@ class Key(
      * begin strokes ([StrokeEngine]), vowel keys are their targets. Null elsewhere.
      */
     val arte: ArteRole? = null,
+    /**
+     * アルテ改 (design new-layout §4.1 D): the word strokes register this key on entering
+     * its core, as Y, and drop it after a straight pass. Only アルテ改's N has it.
+     */
+    val arteEntry: Boolean = false,
 ) {
     val hasFlicks: Boolean get() = flicks.any { it != null }
 
@@ -212,6 +217,18 @@ enum class KeyboardMode {
     KANA_FLICK, KANA_QWERTY, KANA_ARTE,
 
     /**
+     * アルテ改 (design new-layout §3.1 A0 + §4.1 D): the アルテ keys in their places with
+     * other flicks (G = K up, F = K right, Z = Y left, M = I left) and N registered on entry.
+     */
+    KANA_ARTE_KAI,
+
+    /**
+     * アルテ改2 (design new-layout §8.7 "g44p2"): 4 × 4 keys in the place of アルテ's 12,
+     * vowels along the bottom (A U I O, E above A), G Z M keys of their own.
+     */
+    KANA_ARTE_ZIGZAG,
+
+    /**
      * The アルテ 10-key digits (design §6.5, Phase 3), reached by the S up flick. A kana
      * mode: the digits go into the composition (half-width, MozcAsIs).
      */
@@ -223,20 +240,50 @@ enum class KeyboardMode {
 
     /** The kana keyboards: keys go through Mozc, and ⌫ / space edit the composition. */
     val isKana: Boolean
-        get() = this == KANA_FLICK || this == KANA_QWERTY || this == KANA_ARTE || this == KANA_ARTE_NUMBER
+        get() = this == KANA_FLICK || this == KANA_QWERTY || this == KANA_ARTE || this == KANA_ARTE_KAI ||
+            this == KANA_ARTE_ZIGZAG || this == KANA_ARTE_NUMBER
 }
 
 object KeyboardLayouts {
 
-    fun forMode(mode: KeyboardMode, showSwitchKey: Boolean = true): KeyboardLayout = when (mode) {
+    /**
+     * The layout of [mode]. [functionKeyScale] is the 機能キーの幅 setting (1 = standard,
+     * kept within [ArteLayout.MIN_FUNCTION_SCALE]..[ArteLayout.MAX_FUNCTION_SCALE]); it
+     * scales the function key columns of the アルテ frames only ([functionKeyWeight]) and
+     * leaves the flick, QWERTY, alphabet and symbol keyboards as they are.
+     */
+    fun forMode(
+        mode: KeyboardMode, showSwitchKey: Boolean = true, functionKeyScale: Float = 1f,
+    ): KeyboardLayout = when (mode) {
         KeyboardMode.KANA_FLICK -> kanaFlick(showSwitchKey)
         KeyboardMode.KANA_QWERTY -> kanaQwerty(showSwitchKey)
-        KeyboardMode.KANA_ARTE -> kanaArte(showSwitchKey)
-        KeyboardMode.KANA_ARTE_NUMBER -> kanaArteNumber(showSwitchKey)
+        KeyboardMode.KANA_ARTE -> kanaArte(showSwitchKey, functionKeyWeight(mode, functionKeyScale))
+        KeyboardMode.KANA_ARTE_KAI -> kanaArteKai(showSwitchKey, functionKeyWeight(mode, functionKeyScale))
+        KeyboardMode.KANA_ARTE_ZIGZAG -> kanaArteZigzag(showSwitchKey, functionKeyWeight(mode, functionKeyScale))
+        KeyboardMode.KANA_ARTE_NUMBER -> kanaArteNumber(showSwitchKey, functionKeyWeight(mode, functionKeyScale))
         KeyboardMode.ALPHABET -> alphabet
         KeyboardMode.ALPHABET_FLICK -> if (showSwitchKey) alphabetFlickWithSwitch else alphabetFlickNoSwitch
         KeyboardMode.SYMBOL_1 -> symbols1(showSwitchKey)
         KeyboardMode.SYMBOL_2 -> symbols2(showSwitchKey)
+    }
+
+    /** The layouts whose function key columns follow the 機能キーの幅 setting: the アルテ frames. */
+    fun hasScalableFunctionKeys(mode: KeyboardMode): Boolean =
+        mode == KeyboardMode.KANA_ARTE || mode == KeyboardMode.KANA_ARTE_KAI ||
+            mode == KeyboardMode.KANA_ARTE_ZIGZAG || mode == KeyboardMode.KANA_ARTE_NUMBER
+
+    /**
+     * The weight of each function key in the side columns of [mode] at the setting
+     * [scale]: the standard weight (アルテ改2 [ArteLayout.ZIGZAG_FUNCTION_WEIGHT], アルテ,
+     * アルテ改 and the 10-key 1) × the scale within its range. At scale 1 it is exactly the
+     * standard weight. Layouts without such columns ([hasScalableFunctionKeys]) give 1
+     * whatever the scale.
+     */
+    fun functionKeyWeight(mode: KeyboardMode, scale: Float): Float {
+        if (!hasScalableFunctionKeys(mode)) return 1f
+        val standard = if (mode == KeyboardMode.KANA_ARTE_ZIGZAG) ArteLayout.ZIGZAG_FUNCTION_WEIGHT else 1f
+        val s = ArteLayout.functionScale(scale)
+        return if (s == 1f) standard else standard * s
     }
 
     /**
@@ -252,9 +299,9 @@ object KeyboardLayouts {
 
     /** The IME-switch slot: the real key, or an inert blank key that keeps the
      *  layout's geometry unchanged when the switch key is hidden. */
-    private fun switchKeySlot(showSwitchKey: Boolean): Key =
-        if (showSwitchKey) fn(LABEL_SWITCH_IME, FunctionKey.SWITCH_IME)
-        else Key("", KeyAction.Function(FunctionKey.NONE), functional = true)
+    private fun switchKeySlot(showSwitchKey: Boolean, weight: Float = 1f): Key =
+        if (showSwitchKey) fn(LABEL_SWITCH_IME, FunctionKey.SWITCH_IME, weight = weight)
+        else Key("", KeyAction.Function(FunctionKey.NONE), weight = weight, functional = true)
 
     private fun text(label: String, weight: Float = 1f) = Key(label, KeyAction.Text(label), weight = weight)
 
@@ -347,27 +394,46 @@ object KeyboardLayouts {
     // The function key columns of the kana flick keyboard (same shape and height, so
     // switching to ABC / 記号 and back keeps the keyboard height) around the アルテ
     // 12-key area (ArteLayout.KEYS, design §2.1).
-    private fun kanaArte(showSwitchKey: Boolean): KeyboardLayout =
-        arteFrame(ArteLayout.KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false))
+    private fun kanaArte(showSwitchKey: Boolean, functionWeight: Float): KeyboardLayout =
+        arteFrame(ArteLayout.KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false), functionWeight)
+
+    // ---- かな (アルテローマ字改) -----------------------------------------------
+    // The same frame around ArteLayout.KAI_KEYS (design new-layout §3.1 A0).
+    private fun kanaArteKai(showSwitchKey: Boolean, functionWeight: Float): KeyboardLayout =
+        arteFrame(ArteLayout.KAI_KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false), functionWeight)
+
+    // ---- かな (アルテローマ字改2) ----------------------------------------------
+    // The same frame around ArteLayout.ZIGZAG_KEYS (design new-layout §8.7): four keys of
+    // weight 0.75 per row where アルテ has three of weight 1, and slimmer function key
+    // columns (ArteLayout.ZIGZAG_FUNCTION_WEIGHT at the standard 機能キーの幅) so the main
+    // keys get wider. The height stays as it is, and the side dock narrows all alike.
+    private fun kanaArteZigzag(showSwitchKey: Boolean, functionWeight: Float): KeyboardLayout =
+        arteFrame(
+            ArteLayout.ZIGZAG_KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false),
+            functionWeight,
+        )
 
     // ---- かな (アルテ・テンキー) ------------------------------------------------
     // The same function key columns around the phone-order digits (ArteLayout.NUMBER_KEYS,
     // design §6.5). No trim flick: "っ" has no use among digits, and the digits' own
     // flicks (up / down = back to アルテ) stay plain flicks.
-    private fun kanaArteNumber(showSwitchKey: Boolean): KeyboardLayout =
-        arteFrame(ArteLayout.NUMBER_KEYS, showSwitchKey, trim = null)
+    private fun kanaArteNumber(showSwitchKey: Boolean, functionWeight: Float): KeyboardLayout =
+        arteFrame(ArteLayout.NUMBER_KEYS, showSwitchKey, trim = null, functionWeight = functionWeight)
 
-    private fun arteFrame(k: List<List<Key>>, showSwitchKey: Boolean, trim: TrimSpec?): KeyboardLayout {
+    private fun arteFrame(
+        k: List<List<Key>>, showSwitchKey: Boolean, trim: TrimSpec?, functionWeight: Float,
+    ): KeyboardLayout {
+        val w = functionWeight
         return KeyboardLayout(
             rowHeightDp = 54f,
             trim = trim,
             rows = listOf(
-                listOf(switchKeySlot(showSwitchKey)) + k[0] +
-                    fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, repeatable = true),
-                listOf(fn("←", FunctionKey.LEFT, repeatable = true)) + k[1] +
-                    fn("→", FunctionKey.RIGHT, repeatable = true),
-                listOf(fn("記号", FunctionKey.MODE_SYMBOL)) + k[2] + fn(LABEL_SPACE, FunctionKey.SPACE),
-                listOf(fn("ABC", FunctionKey.MODE_ALPHABET)) + k[3] + fn(LABEL_ENTER, FunctionKey.ENTER),
+                listOf(switchKeySlot(showSwitchKey, w)) + k[0] +
+                    fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, weight = w, repeatable = true),
+                listOf(fn("←", FunctionKey.LEFT, weight = w, repeatable = true)) + k[1] +
+                    fn("→", FunctionKey.RIGHT, weight = w, repeatable = true),
+                listOf(fn("記号", FunctionKey.MODE_SYMBOL, weight = w)) + k[2] + fn(LABEL_SPACE, FunctionKey.SPACE, weight = w),
+                listOf(fn("ABC", FunctionKey.MODE_ALPHABET, weight = w)) + k[3] + fn(LABEL_ENTER, FunctionKey.ENTER, weight = w),
             ),
         )
     }

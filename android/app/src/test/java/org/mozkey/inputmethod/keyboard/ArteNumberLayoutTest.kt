@@ -92,7 +92,10 @@ class ArteNumberLayoutTest {
             val found = KeyboardLayouts.forMode(mode).rows.flatten().flatMap { key ->
                 (listOf(key.action) + key.flicks.mapNotNull { it?.action }).filter { it == switch }.map { key.label }
             }
-            assertEquals(mode.name, if (mode == KeyboardMode.KANA_ARTE) listOf("S") else emptyList<String>(), found)
+            // アルテ改 keeps S where it is, with the same switch (ArteKaiTest); アルテ改2's S has it too (ArteZigzagTest).
+            val arteKeys = mode == KeyboardMode.KANA_ARTE || mode == KeyboardMode.KANA_ARTE_KAI ||
+                mode == KeyboardMode.KANA_ARTE_ZIGZAG
+            assertEquals(mode.name, if (arteKeys) listOf("S") else emptyList<String>(), found)
         }
     }
 }

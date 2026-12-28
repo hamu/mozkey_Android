@@ -89,6 +89,19 @@ import kotlin.math.min
  *    Y, a spill) is dropped when it closes, and corners in its box after it are none.
  *    A second loop makes two (gg), and a rest after it counts on as on any cell.
  *
+ *  - アルテ改 (design new-layout §4.1 D; only where a cell has
+ *    [StrokeEngine.Cell.entryRegisters], i.e. アルテ改's N): N is registered when the
+ *    finger enters its core and dropped after a straight pass, exactly as Y (となり =
+ *    T → O → N → A with N crossed at 19°). A Y entered after an N registered on entry
+ *    (with no corner or rest between) judges its straight pass from that N's entry
+ *    point instead of the last corner, so N → A crossing Y's core stays "na" even when
+ *    N bent the path (とれない, not とれやい); likewise an N after a Y (as the design's
+ *    simulation does: the previous entry point, Y or N). I's M spilled out of the 12
+ *    keys replaces the I the corner registered (はま; [ArteLayout.KAI_VOWEL_KEY_CONSONANTS]),
+ *    where A's c X and U's v keep the vowel. Also: a rest back on Y after its Z spilled
+ *    out of the 12 keys adds the y (語中の じゃ = Z out and back, rest on Y, → A; on
+ *    アルテ a rest there doubles L as before).
+ *
  * Not yet (design §17.8): undoing the last stroke with ⌫ (W4).
  */
 class WordStrokeEngine(
@@ -146,6 +159,9 @@ class WordStrokeEngine(
 
     private val start = cells[origin]
     private val vowelOrigin = start.role == ArteRole.VOWEL
+
+    /** アルテ改's word rules are on (design new-layout §4.1 D): some cell is registered on entry besides Y. */
+    private val kai = cells.any { it.entryRegisters }
 
     /**
      * The debug log's observer (design stroke-debug), or null (the setting off). Only
@@ -331,6 +347,14 @@ class WordStrokeEngine(
     private var ySegmentX = 0f
     private var ySegmentY = 0f
 
+    // アルテ改 (D): where the last N or Y registered on entry was entered, while no corner
+    // or rest came after it (the base of the next one's straight pass, design new-layout
+    // §4.1), and the Ns registered that way (a loop on N replaces such an N, unless rested).
+    private var entryValid = false
+    private var entryX = 0f
+    private var entryY = 0f
+    private val entryIds = HashSet<Int>()
+
     init {
         list.add(Element(nextId++, origin, start.letter, 1, false))
         current = origin
@@ -491,7 +515,10 @@ class WordStrokeEngine(
             if (vowelOrigin) classifyVowel(dx, dy) else classify(dx, dy)
             setHead()
         }
-        if (!leftOrigin && !inHold(origin, x, y)) leftOrigin = true
+        // Still in the tap zone the finger has not left the key: on a key narrower than
+        // the tap zone (e.g. 28.5 dp cells, アルテ改2 on a narrow side dock: hold edge 17.25 dp < 18 dp)
+        // a point between the two would otherwise skip the latch (E → F, M → V, D → B).
+        if (!leftOrigin && !inZone && !inHold(origin, x, y)) leftOrigin = true
         if (loopBoxCell >= 0 && loopBoxDistance(x, y) > 2 * thresholds.turn) loopBoxCell = -1
         trackCorner(x, y, time)
         trackY(x, y, time)
@@ -631,13 +658,19 @@ class WordStrokeEngine(
      * word). The cells of the key's own row are not counted, so the bottom-row sideways
      * flicks (U → E = 。, E → O = 、 …) stay punctuation. A direction without a flick
      * starts the word; moving toward a cell never removes a latched consonant.
+     *
+     * A letter flick toward another cell (inward: アルテ改2's E → right = F, toward G) is
+     * not latched here: E → G is a word (えが), and the letter is the loop's (W3; E, loop
+     * = F as the first letter, [closeLoop]). No vowel key of アルテ / アルテ改 has one
+     * (c X Q v M all face the outside), so they are unchanged.
      */
     private fun classifyVowel(dx: Float, dy: Float) {
         val angle = TurnEngine.angleOf(dx, dy)
         var best = -1
         var bestDiff = Float.MAX_VALUE
         for (dir in Key.LEFT..Key.DOWN) {
-            if (start.flicks.getOrNull(dir) == null && start.plain.getOrNull(dir) == null) continue
+            val letter = start.flicks.getOrNull(dir)?.takeIf { dir != loopSides[origin] }
+            if (letter == null && start.plain.getOrNull(dir) == null) continue
             val diff = TurnEngine.angleDiff(angle, Dir8.ofFlick(dir).angle)
             if (diff <= StrokeEngine.FLICK_HALF_DEG && diff < bestDiff) {
                 best = dir
@@ -750,6 +783,7 @@ class WordStrokeEngine(
      * there on arrival (the release cell), fixing it changes nothing the finger feels.
      */
     private fun rest(time: Long) {
+        entryValid = false
         segmentX = x
         segmentY = y
         pivotX = x
@@ -758,7 +792,19 @@ class WordStrokeEngine(
         // A loop drawn after the stop starts there (W3): it never reaches back over the count.
         restartLoop(time, x, y)
         val index = list.indexOfFirst { it.id == visit }
-        if (index >= 0) {
+        if (index >= 0 && kai && visitDwell > list[index].count && yAfterSpill(list[index])) {
+            // アルテ改: back on Y after its Z (語中の じゃ, design new-layout §3.1 A0): the rest is the y.
+            record(time)
+            val e = Element(nextId++, current, cells[current].letter, 1, true)
+            list.add(index + 1, e)
+            visit = e.id
+            // A fresh rest on the y: another full wait makes it two, as on any cell.
+            visitDwell = 1
+            resetRest(time)
+            itemsVersion++
+            registrations++
+            observer?.onEvent(time, StrokeEventKind.REST, current, e.letter, 1)
+        } else if (index >= 0) {
             val e = list[index]
             if (visitDwell > e.count || !e.rested) {
                 record(time)
@@ -789,6 +835,7 @@ class WordStrokeEngine(
      */
     private fun restOut(time: Long) {
         val letter = spillLetter(awayCell, awaySide) ?: return
+        entryValid = false
         segmentX = x
         segmentY = y
         pivotX = x
@@ -828,6 +875,11 @@ class WordStrokeEngine(
     private fun record(time: Long) {
         changes.add(Change(time, current, visit, list.toList()))
     }
+
+    /** [e] is a flick letter spilled out of Y (Z on アルテ改), the finger back on that Y and nothing after it. */
+    private fun yAfterSpill(e: Element): Boolean =
+        e.spill >= 0 && cells[e.cell].role == ArteRole.Y && e.letter != cells[e.cell].letter &&
+            e.cell == current && list.last().id == e.id
 
     /**
      * The last letter is [cell] typed as its own letter (a repeat needs resting), or
@@ -870,9 +922,11 @@ class WordStrokeEngine(
             visit = list.last().id
             return
         }
-        if (cells[next].role == ArteRole.Y) {
-            // Y counts on entry (design §6.2, §17.2.1); trackY / romajiOf drop it when it leads nowhere.
-            val e = Element(nextId++, next, 'y', 1, false)
+        val isY = cells[next].role == ArteRole.Y
+        if (isY || cells[next].entryRegisters) {
+            // Y counts on entry (design §6.2, §17.2.1); trackY / romajiOf drop it when it
+            // leads nowhere. アルテ改's N as well (D): trackY drops it after a straight pass.
+            val e = Element(nextId++, next, cells[next].letter, 1, false)
             list.add(e)
             visit = e.id
             itemsVersion++
@@ -882,9 +936,22 @@ class WordStrokeEngine(
             yDeepInset = cells[next].area.inset(x, y)
             yDeepX = x
             yDeepY = y
-            ySegmentX = segmentX
-            ySegmentY = segmentY
-            observer?.onEvent(time, StrokeEventKind.Y_ENTER, next, 'y', 1)
+            if (kai && entryValid) {
+                // D: from the N (or Y) entered just before, with no corner since: N → A
+                // through Y's core is no turn at Y (とれない), nor Y → O through N's (かよう).
+                ySegmentX = entryX
+                ySegmentY = entryY
+            } else {
+                ySegmentX = segmentX
+                ySegmentY = segmentY
+            }
+            if (!isY) entryIds.add(e.id)
+            if (kai) {
+                entryValid = true
+                entryX = x
+                entryY = y
+            }
+            observer?.onEvent(time, if (isY) StrokeEventKind.Y_ENTER else StrokeEventKind.N_ENTER, next, e.letter, 1)
         }
     }
 
@@ -927,6 +994,7 @@ class WordStrokeEngine(
             pivotY = y
             headingX = wx / w
             headingY = wy / w
+            entryValid = false
             corner(cornerX, cornerY, time, bend)
         }
     }
@@ -960,10 +1028,17 @@ class WordStrokeEngine(
         }
         if (isRepeat(list, cell)) {
             if (cell == current && visit < 0) visit = list.last().id
+            // アルテ改 (D): a corner in the N registered on entry confirms it (no straight pass to drop).
+            if (cells[cell].entryRegisters && yId == list.last().id) yId = -1
             observer?.onCorner(time, px, py, bend, cell, CornerOutcome.SAME_CELL)
             return
         }
         val visitIndex = list.indexOfFirst { it.id == visit }
+        // アルテ改 (D): found late, in the N registered on entry just before the next cell's letter: that N.
+        if (visitIndex > 0 && cells[cell].entryRegisters && list[visitIndex - 1].cell == cell) {
+            observer?.onCorner(time, px, py, bend, cell, CornerOutcome.SAME_CELL)
+            return
+        }
         // The visit already has its letter (a Y on entry, a rest): kept, max rule.
         if (cell == current && visitIndex >= 0) {
             observer?.onCorner(time, px, py, bend, cell, CornerOutcome.VISIT_HAS_LETTER)
@@ -1008,7 +1083,7 @@ class WordStrokeEngine(
         return cells.indices.firstOrNull { cells[it].area.inset(tx, ty) >= 0f } ?: -1
     }
 
-    /** Drops a Y registered on entry that the path went straight through, once the finger has left it. */
+    /** Drops a Y (アルテ改: an N) registered on entry that the path went straight through, once the finger has left it. */
     private fun trackY(x: Float, y: Float, time: Long) {
         if (yId < 0) return
         val index = list.indexOfFirst { it.id == yId }
@@ -1039,7 +1114,11 @@ class WordStrokeEngine(
             list.removeAt(index)
             if (visit == dropped) visit = -1
             itemsVersion++
-            observer?.onEvent(time, StrokeEventKind.Y_DROP, yCell, 'y', 0)
+            if (cells[yCell].role == ArteRole.Y) {
+                observer?.onEvent(time, StrokeEventKind.Y_DROP, yCell, 'y', 0)
+            } else {
+                observer?.onEvent(time, StrokeEventKind.N_DROP, yCell, cells[yCell].letter, 0)
+            }
         }
     }
 
@@ -1230,6 +1309,10 @@ class WordStrokeEngine(
     private fun wayOut(last: Element, cell: Int, letter: Char): Boolean {
         if (last.cell != cell || last.spill >= 0 || last.letter != cells[cell].letter) return false
         if (cells[cell].role != ArteRole.VOWEL) return true
+        // アルテ改: I's M is a consonant of the word, not a small kana after the vowel: it
+        // replaces the I that led out (はま = H → A → I, out left, → A), as on a consonant
+        // key; so き + も needs a lift (design new-layout §3.1 A0, §5.1).
+        if (kai && letter in ArteLayout.KAI_VOWEL_KEY_CONSONANTS) return true
         val before = list.getOrNull(list.size - 2) ?: return false
         return letter == '-' && last.count == 1 && !last.rested && (before.letter in VOWELS || before.letter == '-')
     }
@@ -1384,7 +1467,9 @@ class WordStrokeEngine(
         val e = when {
             last.cell == cell && last.loop >= 0 -> if (Loop.REPEATS) last.with(count = last.count + 1) else last
             out.size == 1 && cell == origin -> last.with(letter = letter, loop = side)
-            last.cell == cell && last.spill < 0 && last.loop < 0 && last.letter == cells[cell].letter && !cells[cell].isN ->
+            last.cell == cell && last.spill < 0 && last.loop < 0 && last.letter == cells[cell].letter &&
+                (!cells[cell].isN || (last.id in entryIds && !last.rested)) ->
+                // アルテ改: an N registered only by entering it (D) was the way into the loop.
                 last.with(letter = letter, loop = side)
             else -> Element(id, cell, letter, 1, false, loop = side)
         }
@@ -1424,6 +1509,7 @@ class WordStrokeEngine(
             latchedFlick = loopSides[cell]
             leftOrigin = true
         }
+        entryValid = false
         if (inHold(cell, x, y)) {
             current = cell
             visit = e.id
@@ -1440,7 +1526,9 @@ class WordStrokeEngine(
         pivotX = x
         pivotY = y
         hasHeading = false
-        if (yId >= 0 && list.none { it.id == yId }) yId = -1
+        // The element tracked for a straight pass may now be the loop's letter (アルテ改: an
+        // N entered, then looped = M): no longer a straight-pass candidate.
+        if (yId >= 0 && list.none { it.id == yId && it.loop < 0 }) yId = -1
         if (away) awayLooped = true
         loopBoxCell = cell
         loopBoxLeft = left

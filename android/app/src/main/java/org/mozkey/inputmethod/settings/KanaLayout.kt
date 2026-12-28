@@ -4,12 +4,20 @@ import org.mozkey.inputmethod.keyboard.KeyboardMode
 
 /**
  * The kana keyboard: 12-key flick, QWERTY romaji, or アルテローマ字 (12-key romaji with
- * strokes from a consonant to a vowel). Stored as "flick" / "qwerty" / "arte".
+ * strokes from a consonant to a vowel), or アルテローマ字改 (the same keys with other
+ * flicks and N registered on entry, design new-layout §3.1 A0 + §4.1 D), or
+ * アルテローマ字改2 (4 × 4 keys with the vowels along the bottom, design new-layout §8.7
+ * "g44p2"). Stored as "flick" / "qwerty" / "arte" / "arte_kai" / "arte_zigzag".
  */
 enum class KanaLayout(val stored: String, val mode: KeyboardMode) {
     FLICK("flick", KeyboardMode.KANA_FLICK),
     QWERTY("qwerty", KeyboardMode.KANA_QWERTY),
-    ARTE("arte", KeyboardMode.KANA_ARTE);
+    ARTE("arte", KeyboardMode.KANA_ARTE),
+    ARTE_KAI("arte_kai", KeyboardMode.KANA_ARTE_KAI),
+    ARTE_ZIGZAG("arte_zigzag", KeyboardMode.KANA_ARTE_ZIGZAG);
+
+    /** アルテ, アルテ改 or アルテ改2: アルテ keys with strokes, sending romaji to the QWERTY mobile table. */
+    val isArte: Boolean get() = this == ARTE || this == ARTE_KAI || this == ARTE_ZIGZAG
 
     /**
      * The turn flick settings (turn flick, digits, trim) only act on the 12-key kana
@@ -17,8 +25,14 @@ enum class KanaLayout(val stored: String, val mode: KeyboardMode) {
      */
     val turnSettingsApply: Boolean get() = this == FLICK
 
-    /** The アルテ stroke setting (syllable / word, design §17) acts on アルテ only; greyed out otherwise. */
-    val arteSettingsApply: Boolean get() = this == ARTE
+    /** The アルテ stroke setting (syllable / word, design §17) acts on アルテ (and アルテ改, アルテ改2) only; greyed out otherwise. */
+    val arteSettingsApply: Boolean get() = isArte
+
+    /**
+     * The 機能キーの幅 setting acts on the アルテ frames (アルテ, アルテ改, アルテ改2 and the
+     * 10-key reached from them) only; greyed out with the flick and QWERTY layouts.
+     */
+    val functionKeyWidthApplies: Boolean get() = isArte
 
     /**
      * The trim flick setting row is active: with the flick layout while the turn flick
@@ -28,13 +42,14 @@ enum class KanaLayout(val stored: String, val mode: KeyboardMode) {
     fun trimSettingApplies(turnFlick: Boolean): Boolean = when (this) {
         FLICK -> turnFlick
         QWERTY -> false
-        ARTE -> true
+        ARTE, ARTE_KAI, ARTE_ZIGZAG -> true
     }
 
     companion object {
         /**
          * Anything unknown (or missing) reads as [FLICK], the default before this
-         * setting had more than two values; an older build reads "arte" as FLICK too.
+         * setting had more than two values; an older build reads "arte" (and "arte_kai", "arte_zigzag")
+         * as FLICK too.
          */
         fun fromStored(value: String?): KanaLayout = entries.firstOrNull { it.stored == value } ?: FLICK
     }

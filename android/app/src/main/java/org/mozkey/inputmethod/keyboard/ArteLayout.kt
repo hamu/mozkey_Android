@@ -41,7 +41,8 @@ object ArteLayout {
     private fun key(
         label: String, code: Char, role: ArteRole,
         left: Flick? = null, up: Flick? = null, right: Flick? = null, down: Flick? = null,
-    ) = Key(label, KeyAction.MozcChar(code.code), listOf(left, up, right, down), arte = role)
+        entry: Boolean = false, weight: Float = 1f,
+    ) = Key(label, KeyAction.MozcChar(code.code), listOf(left, up, right, down), weight = weight, arte = role, arteEntry = entry)
 
     /**
      * The horizontal flicks between the bottom-row vowels, keyed by (from, to) vowel:
@@ -148,6 +149,136 @@ object ArteLayout {
     )
 
     /**
+     * アルテローマ字改 (design new-layout §3.1 A0, §5.1 "D-A0"): every key where it is in
+     * [KEYS], with the flicks moved so that no loop (W3) is needed for G Z M in a word:
+     *
+     * ```
+     *   A (左 c・上 X)            K (上 G・右 F)   H (上 P・右 B)
+     *   Y (左 Z)                  S (右 z・上 123) T (右 D)
+     *   I (左 M)                  N (右 m)         R (上 J・右 W)
+     *   U (左 v・右 。・下 〜)    E (左 ！・右 、・下 （)   O (左 ？・右 ー・下 ）)
+     * ```
+     *
+     * G is K's up flick (out of the 12 keys: a spill in a word), F K's right (inward: a
+     * loop, only for ふぁ・ふぃ…). Z is Y's left and M is I's left (spills); S → right = z
+     * and N → right = m stay for the first letter's latch (the same letter in two
+     * places). L and Q are gone (no word is spelt with them; ぁ ぃ … stay on A → up = X).
+     * N is registered on entering its core like Y ([Key.arteEntry], design §4.1 D): the
+     * word strokes keep an N crossed at a shallow angle (となり, とれない).
+     */
+    val KAI_KEYS: List<List<Key>> = listOf(
+        listOf(
+            key("A", 'a', ArteRole.VOWEL, left = letter("c", 'c'), up = letter("X", 'x')),
+            key("K", 'k', ArteRole.CONSONANT, up = letter("G", 'g'), right = letter("F", 'f')),
+            key("H", 'h', ArteRole.CONSONANT, up = letter("P", 'p'), right = letter("B", 'b')),
+        ),
+        listOf(
+            key("Y", 'y', ArteRole.Y, left = letter("Z", 'z')),
+            key("S", 's', ArteRole.CONSONANT, up = NUMBER_SWITCH, right = letter("z", 'z')),
+            key("T", 't', ArteRole.CONSONANT, right = letter("D", 'd')),
+        ),
+        listOf(
+            key("I", 'i', ArteRole.VOWEL, left = letter("M", 'm')),
+            key("N", 'n', ArteRole.CONSONANT, right = letter("m", 'm'), entry = true),
+            key("R", 'r', ArteRole.CONSONANT, up = letter("J", 'j'), right = letter("W", 'w')),
+        ),
+        KEYS[3],
+    )
+
+    /**
+     * アルテ改: the flick consonants of vowel keys that are consonants of a word (I → left
+     * = M), not a small kana after the vowel as c X v are (かぁ): spilled out of the 12 keys
+     * in a word stroke they replace the vowel the corner registered (はま = H → A → I, out
+     * left, → A), as on a consonant key ([WordStrokeEngine], design new-layout §3.1 A0).
+     */
+    const val KAI_VOWEL_KEY_CONSONANTS = "m"
+
+    /**
+     * The key weight of アルテ改2's 4 × 4 keys: four of them take the width of アルテ's
+     * three (weight 1; design new-layout §8.3).
+     */
+    const val ZIGZAG_KEY_WEIGHT = 0.75f
+
+    /**
+     * The weight of アルテ改2's function key columns (アルテ's are 1). The owner asked for
+     * wider main keys (2026-12-28): the function keys give up a little of their width, so a
+     * row weighs 0.8 + 4 × 0.75 + 0.8 = 4.6 instead of 5 and the 4 × 4 keys grow by 5 / 4.6
+     * (+8.7 %). On a 350 dp row the keys go 52.5 → 57.1 dp and the function keys
+     * 70 → 60.9 dp; side-docked (210 dp) 31.5 → 34.2 dp and 42 → 36.5 dp. The function keys
+     * stay a little wider than the main keys. Only アルテ改2: アルテ, アルテ改 and the 10-key
+     * keep weight 1. Both are the standard of the 機能キーの幅 setting ([functionScale]).
+     */
+    const val ZIGZAG_FUNCTION_WEIGHT = 0.8f
+
+    /**
+     * 機能キーの幅 (setting, 2026-12-28): the function key columns of アルテ, アルテ改,
+     * アルテ改2 and the 10-key weigh their standard weight (1, アルテ改2 [ZIGZAG_FUNCTION_WEIGHT])
+     * × a scale from [MIN_FUNCTION_SCALE] to [MAX_FUNCTION_SCALE]; 1 keeps the standard.
+     * The range keeps the main keys wide: on a 350 dp row at the widest scale they lose
+     * under 4 % (アルテ 70 → 67.3 dp, アルテ改2 57.1 → 55.1 dp), and side-docked (210 dp)
+     * at the narrowest the function keys are still 28.5 dp (アルテ改2).
+     */
+    const val MIN_FUNCTION_SCALE = 0.7f
+    const val MAX_FUNCTION_SCALE = 1.1f
+
+    /** [scale] within [MIN_FUNCTION_SCALE]..[MAX_FUNCTION_SCALE] (anything not a number reads as 1). */
+    fun functionScale(scale: Float): Float =
+        if (scale.isNaN()) 1f else scale.coerceIn(MIN_FUNCTION_SCALE, MAX_FUNCTION_SCALE)
+
+    private fun zigzag(
+        label: String, code: Char, role: ArteRole,
+        left: Flick? = null, up: Flick? = null, right: Flick? = null, down: Flick? = null,
+    ) = key(label, code, role, left, up, right, down, weight = ZIGZAG_KEY_WEIGHT)
+
+    /**
+     * アルテ改2 (design new-layout §8.7 "g44p2", §8.8): 4 columns × 4 rows, the vowels
+     * A U I O along the bottom and E just above A, the consonants on the three rows above,
+     * so a word stroke zigzags (consonant → vowel always down, vowel → consonant always
+     * up; corners near 90°, far from the 45° threshold, and N on the top row is never
+     * crossed straight). G Z M are keys of their own:
+     *
+     * ```
+     *   M (左 V・上 P)   N            K (上 H)      D (右 B)
+     *   Y               T            R             S (上 123)
+     *   E (左 〜・右 F)  G            Z             W
+     *   A (左 X・下 ？)  U (下 、)     I (下 。)     O (右 ー・下 ！)
+     * ```
+     *
+     * P V H B x ー face the outside of the keys (a spill in a word, W2); F is E's inward
+     * flick (toward G: a loop in a word, W3, the only one; ふぁ…). The vowel keys' other
+     * flicks point down out of the keys (or left from E), so no flick of a vowel key
+     * points at another vowel and a word may start A → U, U → I … ; （ ） are on the
+     * symbol keyboard. S's up flick (toward D) is the 10-key, as on アルテ. N is no
+     * entry key (design §8.6: N is never crossed straight here, so no D rule).
+     */
+    val ZIGZAG_KEYS: List<List<Key>> = listOf(
+        listOf(
+            zigzag("M", 'm', ArteRole.CONSONANT, left = letter("V", 'v'), up = letter("P", 'p')),
+            zigzag("N", 'n', ArteRole.CONSONANT),
+            zigzag("K", 'k', ArteRole.CONSONANT, up = letter("H", 'h')),
+            zigzag("D", 'd', ArteRole.CONSONANT, right = letter("B", 'b')),
+        ),
+        listOf(
+            zigzag("Y", 'y', ArteRole.Y),
+            zigzag("T", 't', ArteRole.CONSONANT),
+            zigzag("R", 'r', ArteRole.CONSONANT),
+            zigzag("S", 's', ArteRole.CONSONANT, up = NUMBER_SWITCH),
+        ),
+        listOf(
+            zigzag("E", 'e', ArteRole.VOWEL, left = asIs("〜"), right = letter("F", 'f')),
+            zigzag("G", 'g', ArteRole.CONSONANT),
+            zigzag("Z", 'z', ArteRole.CONSONANT),
+            zigzag("W", 'w', ArteRole.CONSONANT),
+        ),
+        listOf(
+            zigzag("A", 'a', ArteRole.VOWEL, left = letter("X", 'x'), down = asIs("？")),
+            zigzag("U", 'u', ArteRole.VOWEL, down = letter("、", ',')),
+            zigzag("I", 'i', ArteRole.VOWEL, down = letter("。", '.')),
+            zigzag("O", 'o', ArteRole.VOWEL, right = letter("ー", '-'), down = asIs("！")),
+        ),
+    )
+
+    /**
      * Flick consonants after which Y is not a target: the QWERTY mobile table has no
      * "qy…" row at all (Q → Y → A would enter "qや"). x l c v have their rows
      * (xya = ゃ, lya = ゃ, cya = ちゃ, vya = ゔゃ).
@@ -175,7 +306,10 @@ object ArteLayout {
             listOf(null, null, null, null)
         }
         val upSwitch = if (role == ArteRole.CONSONANT) key.flicks.getOrNull(Key.UP)?.action as? KeyAction.Function else null
-        return StrokeEngine.Cell(area, role, letter, flicks, flicksStroke = true, upSwitch = upSwitch, plain = plain)
+        return StrokeEngine.Cell(
+            area, role, letter, flicks, flicksStroke = true, upSwitch = upSwitch, plain = plain,
+            entryRegisters = key.arteEntry,
+        )
     }
 
     /** Whether a touch on [cell] is followed by [StrokeEngine]: consonant keys, Y, and vowel keys with a flick consonant (A I U). */

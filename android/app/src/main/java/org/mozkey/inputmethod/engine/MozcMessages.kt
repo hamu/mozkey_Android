@@ -54,7 +54,7 @@ object MozcMessages {
                 .setSpecialRomanjiTable(Request.SpecialRomanjiTable.FLICK_TO_HIRAGANA)
                 .setKanaModifierInsensitiveConversion(true)
                 .setCrossingEdgeBehavior(Request.CrossingEdgeBehavior.DO_NOTHING)
-            KanaLayout.QWERTY, KanaLayout.ARTE -> builder
+            KanaLayout.QWERTY, KanaLayout.ARTE, KanaLayout.ARTE_KAI, KanaLayout.ARTE_ZIGZAG -> builder
                 .setSpecialRomanjiTable(Request.SpecialRomanjiTable.QWERTY_MOBILE_TO_HIRAGANA)
                 .setKanaModifierInsensitiveConversion(false)
                 .setCrossingEdgeBehavior(Request.CrossingEdgeBehavior.COMMIT_WITHOUT_CONSUMING)
