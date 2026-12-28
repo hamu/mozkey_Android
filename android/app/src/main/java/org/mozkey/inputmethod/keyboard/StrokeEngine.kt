@@ -311,7 +311,10 @@ class StrokeEngine(
         // Classified before leftOrigin is updated: a fast flick whose first point is
         // already past the key's edge still latches.
         if (!inZone && !leftOrigin) classify(dx, dy)
-        if (!leftOrigin && !inHold(origin, x, y)) leftOrigin = true
+        // Still in the tap zone the finger has not left the key: on a key narrower than
+        // the tap zone (アルテ改2 side-docked, 28.5 dp cells: hold edge 17.25 dp < 18 dp)
+        // a point between the two would otherwise skip the latch (E → F, M → V, D → B).
+        if (!leftOrigin && !inZone && !inHold(origin, x, y)) leftOrigin = true
         trackCorner(x, y, time)
         trackY(x, y, time)
         updateTarget(time)
