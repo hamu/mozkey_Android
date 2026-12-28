@@ -332,6 +332,29 @@ class ArteZigzagTest {
     }
 
     /**
+     * Side-docked the keys are 28.5 dp wide: the hold edge (14.25 + 3 dp) lies inside the
+     * tap zone (18 dp). A slow flick with a point between the two (17.6 dp) still latches
+     * the sideways letters (M → V, D → B, A → x), and a release there is still the tap.
+     */
+    @Test
+    fun aSlowSidewaysFlickOnTheNarrowKeysLatches() {
+        assertTrue(docked.cell("M").width / 2 + 3f < 17.6f)
+        for (g in both) {
+            assertEquals("$g", "va", Word(g, "M").by(-17.6f, 0f).by(-12.4f, 0f).path("A").up())
+            assertEquals("$g", "v", Word(g, "M").by(-17.6f, 0f).by(-12.4f, 0f).up())
+            assertEquals("$g", "ba", Word(g, "D").by(17.6f, 0f).by(12.4f, 0f).path("A").up())
+            assertEquals("$g", "b", Word(g, "D").by(17.6f, 0f).by(12.4f, 0f).up())
+            assertEquals("$g", "x", Word(g, "A").by(-17.6f, 0f).by(-12.4f, 0f).up())
+            // 0.5 dp steps through the gap, as a slow finger.
+            assertEquals("$g", "va", Word(g, "M").to(g.cell("M").centerX - 30f, g.cell("M").centerY, step = 0.5f).path("A").up())
+            assertEquals("$g", "ba", Word(g, "D").to(g.cell("D").centerX + 30f, g.cell("D").centerY, step = 0.5f).path("A").up())
+            // Back from the gap without leaving the tap zone: the tap.
+            assertEquals("$g", "m", Word(g, "M").by(-17.6f, 0f).up())
+            assertEquals("$g", "d", Word(g, "D").by(17.6f, 0f).up())
+        }
+    }
+
+    /**
      * E's F faces G (an inward flick): in a word E → right is the way to G (えがお), never
      * the F latch; F is E's loop (below). The syllable strokes latch it as before.
      */
