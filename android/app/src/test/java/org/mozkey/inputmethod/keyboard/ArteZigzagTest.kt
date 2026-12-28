@@ -250,7 +250,7 @@ class ArteZigzagTest {
         assertEquals(KeyAction.MozcChar('-'.code), standard.cell("O").plain[Key.RIGHT])
         assertEquals(KeyAction.MozcChar('.'.code), standard.cell("I").plain[Key.DOWN])
         // Every letter of the romaji a word needs is on a key or a flick (no L, Q, C, J).
-        val letters = keys.map { it.label.lowercase()[0] } + keys.flatMap { flickLetters(it) }.filterNotNull()
+        val letters = keys.values.map { it.label.lowercase()[0] } + keys.values.flatMap { flickLetters(it) }.filterNotNull()
         for (c in "aiueokstnhmyrwgzdbpfvx") assertTrue("$c", c in letters)
     }
 
