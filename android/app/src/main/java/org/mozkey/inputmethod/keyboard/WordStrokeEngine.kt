@@ -116,6 +116,14 @@ class WordStrokeEngine(
      * [MAX_SPILL_DISTANCE_FACTOR] (always short of the cancel), the default when not a number.
      */
     spillDepth: Float = SPILL_DISTANCE_FACTOR,
+    /**
+     * 止まり連打 (the setting 「長押しで繰り返す（止まり連打）」): false = a rest never
+     * counts past 1, on a cell and out of the 12 keys alike. The 1st count stays (it only
+     * fixes the cell the finger is on, the release cell already: けんさ's straight-line
+     * N, the flick letter rested out there); the 2nd and on (kk, uu, nn, pp, アルテ改's
+     * y after Z) are not made, and the guide shows no ring.
+     */
+    val dwellRepeat: Boolean = true,
 ) {
 
     /** The spill depth in use, in cell widths ([spillDepth] kept within its range). */
@@ -471,7 +479,8 @@ class WordStrokeEngine(
      * at [WORD_STOP_MS] is no turn of the ring): one full ring = one more letter.
      */
     fun restProgress(time: Long): Float {
-        if (!countsAnyRest()) return -1f
+        // Without 止まり連打 the ring (one turn = one more letter) never completes: none.
+        if (!countsAnyRest() || !dwellRepeat) return -1f
         val from = restSum(restCounted)
         val to = restSum(restCounted + if (dwell() == 0) 2 else 1)
         return ((time - restSince - from).toFloat() / (to - from)).coerceIn(0f, 1f)
@@ -550,7 +559,7 @@ class WordStrokeEngine(
         if (latchedFlick >= 0 && inTapZone && !leftOrigin) {
             add(maxOf(restSince, tapZoneSince) + StrokeEngine.UNLATCH_DWELL_MS)
         }
-        if (countsAnyRest()) add(restSince + restDeadline(restCounted + 1))
+        if (countsAnyRest() && restCountsMore(dwell())) add(restSince + restDeadline(restCounted + 1))
         return deadline
     }
 
@@ -730,6 +739,9 @@ class WordStrokeEngine(
         }
     }
 
+    /** A rest may make one more count on what has [count] so far: always, or only the 1st without [dwellRepeat]. */
+    private fun restCountsMore(count: Int): Boolean = dwellRepeat || count < 1
+
     private fun resetRest(time: Long) {
         restSince = time
         restCounted = 0
@@ -743,13 +755,13 @@ class WordStrokeEngine(
             setHead()
         }
         if (countsRest()) {
-            while (time - restSince >= restDeadline(restCounted + 1)) {
+            while (restCountsMore(visitDwell) && time - restSince >= restDeadline(restCounted + 1)) {
                 restCounted++
                 visitDwell++
                 rest(time)
             }
         } else if (restingOut()) {
-            while (time - restSince >= restDeadline(restCounted + 1)) {
+            while (restCountsMore(outDwell) && time - restSince >= restDeadline(restCounted + 1)) {
                 restCounted++
                 outDwell++
                 restOut(time)

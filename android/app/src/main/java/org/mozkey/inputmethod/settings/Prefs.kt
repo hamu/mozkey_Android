@@ -218,6 +218,16 @@ class Prefs(context: Context) {
         set(value) = raw.edit().putBoolean(KEY_STROKE_DEBUG, value).apply()
 
     /**
+     * 長押しで繰り返す（止まり連打）(アルテ word strokes): a rest on a cell (or out of the
+     * 12 keys) adds the same letter again (kk, uu, nn, pp). Off = a rest only fixes the
+     * cell it is on ([WordStrokeEngine.dwellRepeat]). On by default (the behaviour before
+     * the setting); the open keyboard takes it from its next touch.
+     */
+    var wordDwellRepeat: Boolean
+        get() = raw.getBoolean(KEY_WORD_DWELL_REPEAT, DEFAULT_WORD_DWELL_REPEAT)
+        set(value) = raw.edit().putBoolean(KEY_WORD_DWELL_REPEAT, value).apply()
+
+    /**
      * 止まり連打の待ち時間 (アルテ word strokes, design §24): from the stop to the 2nd
      * letter, in ms (150–600, steps of 50; the 4th on follow it). Read as the nearest step
      * in range, so an odd stored value still gives a slider position.
@@ -345,6 +355,8 @@ class Prefs(context: Context) {
         const val MIN_WORD_DWELL_THIRD_MS = WordStrokeEngine.DwellTiming.MIN_THIRD_MS.toInt()
         const val MAX_WORD_DWELL_THIRD_MS = WordStrokeEngine.DwellTiming.MAX_THIRD_MS.toInt()
         const val WORD_DWELL_STEP_MS = WordStrokeEngine.DwellTiming.STEP_MS.toInt()
+        const val KEY_WORD_DWELL_REPEAT = "word_dwell_repeat"
+        const val DEFAULT_WORD_DWELL_REPEAT = true
 
         /** [ms] within [min]..[max], on the nearest [WORD_DWELL_STEP_MS] step from [min] (halves round up). */
         fun dwellStep(ms: Int, min: Int, max: Int): Int {

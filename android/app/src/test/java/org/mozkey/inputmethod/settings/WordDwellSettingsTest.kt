@@ -33,6 +33,13 @@ class WordDwellSettingsTest {
         )
     }
 
+    /** 長押しで繰り返す（止まり連打）: on by default, as the engine without the setting. */
+    @Test
+    fun dwellRepeatIsOnByDefault() {
+        assertEquals(true, Prefs.DEFAULT_WORD_DWELL_REPEAT)
+        assertEquals("word_dwell_repeat", Prefs.KEY_WORD_DWELL_REPEAT)
+    }
+
     @Test
     fun storedValuesAreKeptOnTheStepsWithinTheRange() {
         val min = Prefs.MIN_WORD_DWELL_SECOND_MS

@@ -114,6 +114,13 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
     var wordDwellTiming = WordStrokeEngine.DwellTiming.DEFAULT
 
     /**
+     * The word strokes' 止まり連打 (the setting 「長押しで繰り返す（止まり連打）」): false = a
+     * rest never adds the same letter again ([WordStrokeEngine.dwellRepeat]). The syllable
+     * swipe does not use it. A touch in progress keeps what it started with.
+     */
+    var wordDwellRepeat = true
+
+    /**
      * The word strokes' spill depth in cell widths (W2, the setting 「はみ出しの深さ」):
      * the spill itself, its guide and feedback and the rest out there. A touch in
      * progress keeps the depth it started with.
@@ -1276,7 +1283,9 @@ class KeyboardView(context: Context) : View(context), CandidateBarView.TrimTarge
                 val arteCell = arteKeys.indexOf(item)
                 if (arteWordStroke && arteCell >= 0) {
                     val thresholds = StrokeEngine.Thresholds(flickThreshold, dp(1f))
-                    touch.word = WordStrokeEngine(arteCells, arteCell, thresholds, wordDwellTiming, wordSpillDepth).also {
+                    touch.word = WordStrokeEngine(
+                        arteCells, arteCell, thresholds, wordDwellTiming, wordSpillDepth, wordDwellRepeat,
+                    ).also {
                         it.down(touch.downX, touch.downY, event.eventTime)
                         it.observer = newRecorder(touch, StrokeMode.WORD, arteCell, event.eventTime)
                     }

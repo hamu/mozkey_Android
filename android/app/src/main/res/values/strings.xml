@@ -28,6 +28,8 @@
     <string name="settings_arte_stroke_note">音節: 1 回のなぞりで 1 音節（K→Y→O→U で「きょう」）。単語: 単語をまるごと一筆書き（K→Y→O→U→T→O で「きょうと」）。曲がった所のキーが入り、まっすぐ通過したキーは入りません。止まって待つと文字が増え、外へはみ出して戻るとフリックの文字、キーの中で小さく円を描くと G・z・M・J が入ります。詳しくは下の「なぞり入力（単語）の使い方」を見てください。大きく外で離すと取り消し、書いた直後に ⌫ を左へはらうとなぞり 1 回分をまるごと消します。かな配列がアルテ・アルテ改・アルテ改2のときのみ有効です。</string>
     <string name="settings_arte_stroke_syllable">音節</string>
     <string name="settings_arte_stroke_word">単語</string>
+    <string name="settings_word_dwell_repeat">長押しで繰り返す（止まり連打）</string>
+    <string name="settings_word_dwell_repeat_note">単語のなぞりでキーの上（はみ出した所も）に指を止めていると、同じ文字が増えていきます（がっこう の っ、きんえん の ん などに使います）。オフにすると、止まっても文字は増えません。ゆっくり考えながら打ちたいときに。通常のなぞり・角での登録・確定は変わりません。</string>
     <string name="settings_word_dwell_second">止まり連打: 2つ目までの待ち %1$d ms</string>
     <string name="settings_word_dwell_second_note">単語のなぞりでキーの上に止まってから、同じ文字が 2 つになるまでの時間（標準 250 ms）。4 つ目以降も 1 つごとにこの間隔です。ちょっと手が止まっただけで増えてしまうときは長くします。はみ出した所で止まったときも同じです。</string>
     <string name="settings_word_dwell_third">止まり連打: 3つ目までの待ち %1$d ms</string>

@@ -75,12 +75,25 @@ class SettingsActivity : Activity() {
         // 止まり連打の待ち時間 (design §24): only the word strokes count rests, so greyed
         // out unless アルテ is the layout and its strokes are words. はみ出しの深さ (W2)
         // is in the same list: spills are word strokes only as well.
+        // 長押しで繰り返す (止まり連打) is word strokes only as well; while it is off the two
+        // waiting-time sliders are greyed out too (はみ出しの深さ stays: spills still work).
         val dwellBlocks = wordDwellBlocks()
-        fun refreshWordDwell() {
+        val dwellTimingBlocks = dwellBlocks.take(2)
+        lateinit var refreshWordDwell: () -> Unit
+        val dwellRepeatRow = ui.toggleRow(
+            getString(R.string.settings_word_dwell_repeat), getString(R.string.settings_word_dwell_repeat_note),
+            prefs.wordDwellRepeat,
+        ) {
+            prefs.wordDwellRepeat = it
+            refreshWordDwell()
+        }
+        refreshWordDwell = {
             val enabled = prefs.kanaLayout.arteSettingsApply && prefs.arteStrokeMode == ArteStrokeMode.WORD
+            ui.setRowEnabled(dwellRepeatRow, enabled)
             for (block in dwellBlocks) {
-                ui.setRowEnabled(block.row, enabled)
-                block.controls.forEach { it.isEnabled = enabled }
+                val on = enabled && (block !in dwellTimingBlocks || prefs.wordDwellRepeat)
+                ui.setRowEnabled(block.row, on)
+                block.controls.forEach { it.isEnabled = on }
             }
         }
         // 機能キーの幅: the アルテ frames (and their 10-key) only, so greyed out with the other layouts.
@@ -161,6 +174,7 @@ class SettingsActivity : Activity() {
                 kanaLayoutRow,
                 functionKeyWidthBlock.row,
                 arteStrokeRow,
+                dwellRepeatRow,
                 *dwellBlocks.map { it.row }.toTypedArray(),
                 arteHelpRow,
                 strokeDebugRow,

@@ -56,6 +56,8 @@ class WordStrokeEngineTest {
         val grid: Grid, key: String, flick: Float = 18f, dx: Float = 0f, dy: Float = 0f,
         timing: WordStrokeEngine.DwellTiming = WordStrokeEngine.DwellTiming.DEFAULT,
         spillDepth: Float? = null,
+        /** 長押しで繰り返す（止まり連打）; null = the engine made without the setting (its default). */
+        dwellRepeat: Boolean? = null,
     ) {
         val engine: WordStrokeEngine
         var x: Float
@@ -65,7 +67,12 @@ class WordStrokeEngineTest {
         init {
             val origin = grid.index(key)
             val thresholds = StrokeEngine.Thresholds(flick, 1f)
-            engine = if (spillDepth == null) {
+            engine = if (dwellRepeat != null) {
+                WordStrokeEngine(
+                    grid.cells, origin, thresholds, timing,
+                    spillDepth ?: WordStrokeEngine.SPILL_DISTANCE_FACTOR, dwellRepeat,
+                )
+            } else if (spillDepth == null) {
                 // As the engine is made without the setting (its default).
                 WordStrokeEngine(grid.cells, origin, thresholds, timing)
             } else {
@@ -613,6 +620,98 @@ class WordStrokeEngineTest {
         val e = Word(standard, "K").path("YU").rest(100)
         e.drift()
         assertEquals(e.time + 150, e.engine.nextDeadline())
+    }
+
+    // ------------------------------------------------------------ 長押しで繰り返す（止まり連打）
+
+    /** The setting off: however long the finger rests, no letter is doubled (on a cell or out there). */
+    @Test
+    fun withoutDwellRepeatARestAddsNoLetter() {
+        fun off(g: Grid, key: String) = Word(g, key, dwellRepeat = false)
+        for (g in both) {
+            assertFalse("$g", off(g, "K").engine.dwellRepeat)
+            // きゅう's rest on U: still きゅ, however long.
+            assertEquals("$g", "kyu", off(g, "K").path("YU").rest(two).up())
+            assertEquals("$g", "kyu", off(g, "K").path("YU").rest(three).up())
+            assertEquals("$g", "kyu", off(g, "K").path("YU").rest(5000).up())
+            // がっこう's rest on K: no っ.
+            assertEquals("$g", "gakou", off(g, "K").flick(0.0, 25f).path("AK").rest(two).path("OU").up())
+            // きんえん's rest on N: one N (n + vowel), the end still nn.
+            assertEquals("$g", "kinenn", off(g, "K").path("IN").rest(two).path("EN").up())
+            // こんにちは's rest on N until 3: one N (に).
+            assertEquals("$g", "konitiha", off(g, "K").path("ON").rest(three).path("ITIHA").up())
+            // Out of the 12 keys (W2, §19.7): the flick letter once, never doubled.
+            assertEquals("$g", "rapa", off(g, "R").path("AH").out("H", Key.UP).rest(one).path("A").up())
+            assertEquals("$g", "rapa", off(g, "R").path("AH").out("H", Key.UP).rest(three).path("A").up())
+            // A rest before the spill doubles nothing either (h → p, once).
+            assertEquals("$g", "rapa", off(g, "R").path("AH").rest(two).out("H", Key.UP).rest(two).path("A").up())
+            // Back on the cell after the spill: a rest there adds none.
+            assertEquals("$g", "rapa", off(g, "R").path("AH").out("H", Key.UP).path("H").rest(two).path("A").up())
+        }
+    }
+
+    /** Off: no feedback, no ring and no timer once the cell is fixed; drifting and stopping again starts none. */
+    @Test
+    fun withoutDwellRepeatTheRestGuideIsQuiet() {
+        val w = Word(standard, "K", dwellRepeat = false).path("YU")
+        val stop = w.stop()
+        val before = w.engine.registrations
+        assertEquals("no ring before the 1st either", -1f, w.engine.restProgress(w.time), 0f)
+        w.restUntil(stop + WordStrokeEngine.dwellUntil(1))
+        assertEquals("kyu", w.engine.registeredRomaji())
+        assertNull("nothing more to count: no timer", w.engine.nextDeadline())
+        assertEquals(-1f, w.engine.restProgress(w.time), 0f)
+        w.restUntil(stop + WordStrokeEngine.dwellUntil(4))
+        assertEquals("no feedback", before, w.engine.registrations)
+        w.to(w.x + 10f, w.y, step = 10f)
+        assertNull("drifted on the same visit: still nothing", w.engine.nextDeadline())
+        assertEquals("kyu", w.up())
+        // Out there as well: no timer after the flick letter is in.
+        val out = Word(standard, "R", dwellRepeat = false).path("AH").out("H", Key.UP).rest(one)
+        assertNull(out.engine.nextDeadline())
+        assertEquals(-1f, out.engine.restProgress(out.time), 0f)
+    }
+
+    /** Off, the rest still fixes the cell it is on (it is no repeat): けんさ's straight-line N; corners as ever. */
+    @Test
+    fun withoutDwellRepeatARestStillFixesTheCell() {
+        fun off(g: Grid, key: String) = Word(g, key, dwellRepeat = false)
+        assertEquals("kensa", off(standard, "K").path("EN").rest(one).path("SA").up())
+        assertEquals("kensa", off(standard, "K").path("EN").rest(three).path("SA").up())
+        assertEquals("kesa", off(standard, "K").path("EN").path("SA").up())
+        assertEquals("kensa", off(docked, "K").path("EN").rest(one).path("S").rest(one).path("A").up())
+        assertEquals("sora", off(docked, "S").path("OR").rest(one).path("A").up())
+        for (g in both) {
+            assertEquals("$g", "kyouto", off(g, "K").path("YOUTO").up())
+            assertEquals("$g", "toukyou", off(g, "T").path("OUKYOU").up())
+            assertEquals("$g", "kann", off(g, "K").path("AN").up())
+            assertEquals("$g", "ka", off(g, "K").rest(600).path("A").up())
+            // Spills without a rest are unchanged (たべる).
+            assertEquals("$g", "taberu", off(g, "T").path("AH").out("H", Key.RIGHT).path("ERU").up())
+            // The cancel stays.
+            assertNull("$g", off(g, "R").path("AH").out("H", Key.UP, 0.7f).rest(two).release().action)
+        }
+    }
+
+    /** On (and the default): the rests count as before. */
+    @Test
+    fun withDwellRepeatTheRestsCountAsBefore() {
+        for (g in both) {
+            for (w in listOf({ k: String -> Word(g, k, dwellRepeat = true) }, { k: String -> Word(g, k) })) {
+                assertTrue("$g", w("K").engine.dwellRepeat)
+                assertEquals("$g", "kyuu", w("K").path("YU").rest(two).up())
+                assertEquals("$g", "kyuuu", w("K").path("YU").rest(three).up())
+                assertEquals("$g", "gakkou", w("K").flick(0.0, 25f).path("AK").rest(two).path("OU").up())
+                assertEquals("$g", "kinnenn", w("K").path("IN").rest(two).path("EN").up())
+                assertEquals("$g", "rappa", w("R").path("AH").out("H", Key.UP).rest(two).path("A").up())
+                assertEquals("$g", "rapppa", w("R").path("AH").out("H", Key.UP).rest(three).path("A").up())
+            }
+        }
+        val w = Word(standard, "K", dwellRepeat = true).path("YU")
+        val stop = w.stop()
+        w.restUntil(stop + WordStrokeEngine.dwellUntil(1))
+        assertEquals(stop + WordStrokeEngine.dwellUntil(2), w.engine.nextDeadline())
+        assertTrue(w.engine.restProgress(w.time) in 0f..1f)
     }
 
     // ------------------------------------------------------------ N and the end
