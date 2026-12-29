@@ -16,7 +16,7 @@ import kotlin.math.sin
 /**
  * アルテローマ字改2 (design new-layout §8.7 "g44p2", §8.8): 4 × 4 keys, the vowels A U I O
  * along the bottom and E above A, G Z M keys of their own, P V (M up / left), H (K up),
- * B (D right), x (A left), ー (O right) out of the keys, F the only loop (E right).
+ * B (D right), x (A left), ー (O right) and F (Y left) out of the keys, F also the only loop (E right).
  * The same synthetic paths as ArteKaiTest (1 px = 1 dp, the default flick threshold, the
  * keys placed as KeyboardView does with 3 dp gaps) on a 350 dp row (side-docked 210 dp):
  * the function keys weigh [ArteLayout.ZIGZAG_FUNCTION_WEIGHT] (0.8), so a row weighs 4.6,
@@ -235,17 +235,19 @@ class ArteZigzagTest {
         assertEquals(listOf(null, 'h', null, null), flickLetters(keys.getValue("K")))
         assertEquals(listOf(null, null, 'b', null), flickLetters(keys.getValue("D")))
         assertEquals(listOf(null, null, 'f', null), flickLetters(keys.getValue("E")))
+        assertEquals(listOf('f', null, null, null), flickLetters(keys.getValue("Y")))
         assertEquals(listOf('x', null, null, null), flickLetters(keys.getValue("A")))
         assertEquals(listOf(null, null, null, ','), flickLetters(keys.getValue("U")))
         assertEquals(listOf(null, null, null, '.'), flickLetters(keys.getValue("I")))
         assertEquals(listOf(null, null, '-', null), flickLetters(keys.getValue("O")))
-        for (label in listOf("N", "Y", "T", "R", "G", "Z", "W")) {
+        for (label in listOf("N", "T", "R", "G", "Z", "W")) {
             assertTrue(label, keys.getValue(label).flicks.all { it == null })
         }
         assertEquals(listOf("V", "P"), listOf(keys.getValue("M").flicks[Key.LEFT]!!.label, keys.getValue("M").flicks[Key.UP]!!.label))
         assertEquals("H", keys.getValue("K").flicks[Key.UP]!!.label)
         assertEquals("B", keys.getValue("D").flicks[Key.RIGHT]!!.label)
         assertEquals("F", keys.getValue("E").flicks[Key.RIGHT]!!.label)
+        assertEquals("F", keys.getValue("Y").flicks[Key.LEFT]!!.label)
         assertEquals("X", keys.getValue("A").flicks[Key.LEFT]!!.label)
         // The symbols typed as is.
         assertEquals(KeyAction.MozcAsIs("〜"), keys.getValue("E").flicks[Key.LEFT]!!.action)
@@ -256,6 +258,9 @@ class ArteZigzagTest {
         assertEquals(KeyAction.Function(FunctionKey.MODE_ARTE_NUMBER), standard.cell("S").upSwitch)
         // The cells: E's F is its stroke consonant, the symbols are plain flicks.
         assertEquals(listOf(null, null, 'f', null), standard.cell("E").flicks)
+        // Y keeps its role (a target after a consonant) with F as its stroke consonant.
+        assertEquals(listOf('f', null, null, null), standard.cell("Y").flicks)
+        assertEquals(ArteRole.Y, standard.cell("Y").role)
         assertEquals(KeyAction.MozcChar('-'.code), standard.cell("O").plain[Key.RIGHT])
         assertEquals(KeyAction.MozcChar('.'.code), standard.cell("I").plain[Key.DOWN])
         // Every letter of the romaji a word needs is on a key or a flick (no L, Q, C, J).
@@ -345,6 +350,9 @@ class ArteZigzagTest {
             assertEquals("$g", "b", Word(g, "D").by(30f, 0f).up())
             assertEquals("$g", "ba", Word(g, "D").by(30f, 0f).path("A").up())
             assertEquals("$g", "x", Word(g, "A").by(-30f, 0f).up())
+            assertEquals("$g", "f", Word(g, "Y").by(-30f, 0f).up())
+            assertEquals("$g", "fa", Word(g, "Y").by(-30f, 0f).path("A").up())
+            assertEquals("$g", "y", Word(g, "Y").by(3f, 3f).up())
             assertEquals("$g", "g", Word(g, "G").by(3f, 3f).up())
             assertEquals("$g", "e", Word(g, "E").by(5f, -4f).up())
         }
@@ -365,6 +373,7 @@ class ArteZigzagTest {
             assertEquals("$g", "ba", Word(g, "D").by(17.6f, 0f).by(12.4f, 0f).path("A").up())
             assertEquals("$g", "b", Word(g, "D").by(17.6f, 0f).by(12.4f, 0f).up())
             assertEquals("$g", "x", Word(g, "A").by(-17.6f, 0f).by(-12.4f, 0f).up())
+            assertEquals("$g", "fa", Word(g, "Y").by(-17.6f, 0f).by(-12.4f, 0f).path("A").up())
             // 0.5 dp steps through the gap, as a slow finger.
             assertEquals("$g", "va", Word(g, "M").to(g.cell("M").centerX - 30f, g.cell("M").centerY, step = 0.5f).path("A").up())
             assertEquals("$g", "ba", Word(g, "D").to(g.cell("D").centerX + 30f, g.cell("D").centerY, step = 0.5f).path("A").up())
@@ -419,6 +428,16 @@ class ArteZigzagTest {
             assertEquals("$g", "bo", Syllable(g, "D").by(25f, 0f).toCell("O").up())
             assertEquals("$g", "fa", Syllable(g, "E").by(25f, 0f).toCell("A").up())
             assertEquals("$g", "k", Syllable(g, "K").by(3f, 3f).up())
+            // F on Y → left too; Y's や行 and ky as before.
+            for (v in "AIUEO") {
+                assertEquals("$g F→$v", "f${v.lowercaseChar()}", Syllable(g, "Y").by(-25f, 0f).toCell(v.toString()).up())
+            }
+            assertEquals("$g", "f", Syllable(g, "Y").by(-30f, 0f).up())
+            assertEquals("$g", "ふぁ", RomajiComposer.compose(Syllable(g, "Y").by(-25f, 0f).toCell("A").up()))
+            assertEquals("$g", "ya", Syllable(g, "Y").toCell("A").up())
+            assertEquals("$g", "yu", Syllable(g, "Y").toCell("U").up())
+            assertEquals("$g", "yo", Syllable(g, "Y").toCell("O").up())
+            assertEquals("$g", "sya", Syllable(g, "S").toCell("Y").toCell("A").up())
         }
     }
 
@@ -554,7 +573,7 @@ class ArteZigzagTest {
 
     // ------------------------------------------------------------ はみ出し (W2)
 
-    /** The spill letters: P V on M's top / left, H on K's top, B on D's right, x on A's left, ー on O's right. */
+    /** The spill letters: P V on M's top / left, H on K's top, B on D's right, x on A's left, ー on O's right, F on Y's left. */
     @Test
     fun theSpillLettersOfArteZigzag() {
         for (g in both) {
@@ -585,7 +604,7 @@ class ArteZigzagTest {
             val r = Key.RIGHT
             assertEquals(
                 "$g",
-                mapOf("M$l" to 'v', "M$u" to 'p', "K$u" to 'h', "D$r" to 'b', "A$l" to 'x', "O$r" to '-'),
+                mapOf("M$l" to 'v', "M$u" to 'p', "K$u" to 'h', "D$r" to 'b', "A$l" to 'x', "O$r" to '-', "Y$l" to 'f'),
                 found,
             )
         }
@@ -605,6 +624,8 @@ class ArteZigzagTest {
             listOf("S", "OD", "D", Key.RIGHT, "I", "sobi"),
             listOf("K", "O", "O", Key.RIGHT, "O", "ko-"), // こー
             listOf("K", "A", "A", Key.LEFT, "A", "kaxa"), // かぁ: A's x keeps the vowel
+            listOf("K", "AY", "Y", Key.LEFT, "E", "kafe"), // かふぇ: Y turned on is replaced by F
+            listOf("O", "Y", "Y", Key.LEFT, "URO", "ofuro"), // おふろ
         )
         for (g in both) {
             for (depth in listOf(0.35f, 0.4f, 0.45f)) {
@@ -615,6 +636,41 @@ class ArteZigzagTest {
             }
             assertEquals("$g", "たひ", RomajiComposer.compose(Word(g, "T").path("AK").out("K", Key.UP).path("I").up()))
             assertEquals("$g", "こー", RomajiComposer.compose(Word(g, "K").path("O").out("O", Key.RIGHT).path("O").up()))
+        }
+    }
+
+    /**
+     * F on Y → left (the owner could not type it with E's loop alone, 2026-12-30): ふぁ at
+     * the start (Y flicked left), そふぁ in a word (Y, out left and back, → A), and the
+     * strokes through Y (や行, ky, sy, ty, ry, zy) as before.
+     */
+    @Test
+    fun fOnYLeft() {
+        for (g in both) {
+            val fairu = Word(g, "Y").by(-30f, 0f).path("AIRU").up()
+            assertEquals("$g", "fairu", fairu)
+            assertEquals("$g", "ふぁいる", RomajiComposer.compose(fairu))
+            for (depth in listOf(0.35f, 0.4f, 0.45f)) {
+                val sofa = Word(g, "S").path("OY").out("Y", Key.LEFT, depth).path("A").up()
+                assertEquals("$g $depth", "sofa", sofa)
+                assertEquals("$g $depth", "そふぁ", RomajiComposer.compose(sofa))
+            }
+            // や行 and the strokes through Y are unchanged.
+            val words = listOf(
+                Triple("Y", "A", "ya"),
+                Triple("Y", "U", "yu"),
+                Triple("Y", "O", "yo"),
+                Triple("Y", "AMA", "yama"),
+                Triple("Y", "UKI", "yuki"),
+                Triple("K", "AYO", "kayo"),
+                Triple("K", "YOU", "kyou"),
+                Triple("S", "YA", "sya"),
+                Triple("T", "YA", "tya"),
+                Triple("R", "YA", "rya"),
+                Triple("Z", "YA", "zya"),
+            )
+            for ((key, path, want) in words) assertEquals("$g $key$path", want, word(g, key, path))
+            assertEquals("$g", "やま", RomajiComposer.compose(word(g, "Y", "AMA")))
         }
     }
 
@@ -633,7 +689,7 @@ class ArteZigzagTest {
         }
     }
 
-    /** ふぁ: E, loop → A (on the first key, as a latch); ソファ in a word: the loop replaces the E. */
+    /** ふぁ: E, loop → A (on the first key, as a latch); ソファ in a word: the loop replaces the E. Kept beside Y → left. */
     @Test
     fun aLoopInEIsF() {
         for (g in both) {

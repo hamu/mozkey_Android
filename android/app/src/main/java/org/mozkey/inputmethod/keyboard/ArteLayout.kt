@@ -239,13 +239,16 @@ object ArteLayout {
      *
      * ```
      *   M (左 V・上 P)   N            K (上 H)      D (右 B)
-     *   Y               T            R             S (上 123)
+     *   Y (左 F)         T            R             S (上 123)
      *   E (左 〜・右 F)  G            Z             W
      *   A (左 X・下 ？)  U (下 、)     I (下 。)     O (右 ー・下 ！)
      * ```
      *
-     * P V H B x ー face the outside of the keys (a spill in a word, W2); F is E's inward
-     * flick (toward G: a loop in a word, W3, the only one; ふぁ…). The vowel keys' other
+     * P V H B x ー and Y's F face the outside of the keys (a spill in a word, W2); E's F is
+     * its inward flick (toward G: a loop in a word, W3, the only one). F is in both places
+     * (the owner could not type it with the loop alone, 2026-12-30): Y → left, empty
+     * before, a spill as Y → left is on アルテ (L) and アルテ改 (Z); the loop stays. Y
+     * keeps its stroke role (K → Y = ky, Y → A = や). The vowel keys' other
      * flicks point down out of the keys (or left from E), so no flick of a vowel key
      * points at another vowel and a word may start A → U, U → I … ; （ ） are on the
      * symbol keyboard. S's up flick (toward D) is the 10-key, as on アルテ. N is no
@@ -259,7 +262,7 @@ object ArteLayout {
             zigzag("D", 'd', ArteRole.CONSONANT, right = letter("B", 'b')),
         ),
         listOf(
-            zigzag("Y", 'y', ArteRole.Y),
+            zigzag("Y", 'y', ArteRole.Y, left = letter("F", 'f')),
             zigzag("T", 't', ArteRole.CONSONANT),
             zigzag("R", 'r', ArteRole.CONSONANT),
             zigzag("S", 's', ArteRole.CONSONANT, up = NUMBER_SWITCH),
