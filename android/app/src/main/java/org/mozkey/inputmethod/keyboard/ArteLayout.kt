@@ -282,46 +282,58 @@ object ArteLayout {
     )
 
     /**
-     * アルテ改3 (design new-layout §8.9, §8.10): アルテ改2 ([ZIGZAG_KEYS]) with a fifth row
-     * on top, the keys of the same size (the keyboard grows by one row, 54 dp):
+     * アルテ改3 (design new-layout §8.9, §8.10; 案2' of §8.10.6, the owner's choice of
+     * 2026-12-30): 4 columns × 5 rows of アルテ改2's key size (the keyboard one row, 54 dp,
+     * taller than アルテ改2), laid out to be easy to remember:
      *
      * ```
-     *   X (左 V)         P            H             B
-     *   N                M            K             D (右 B)
-     *   Y (左 F)         T            R             S (上 123)
-     *   E (左 〜・右 F)  G            Z             W
+     *   X (左 V)         M            K             G
+     *   N                W            S             Z
+     *   Y (左 F)         R            T             D (上 123)
+     *   E (左 〜・右 F)  P            H             B
      *   A (左 X・下 ？)  U (下 、)     I (下 。)     O (右 ー・下 ！)
      * ```
      *
-     * The three rows at the bottom are アルテ改2's, where they were. H B P x get keys of
-     * their own; H above K (K → up on アルテ改2), B above D (was D → right). N is on the
-     * left end of the second row (design §8.10.3, the best of all 40,320 orders of the
-     * upper 8 keys): from a vowel the word goes up-left to N and leaves it to the right or
-     * down, a corner for ん + か行・さ行・ま行 (げんき, かんそう, うんめい; with N on the
-     * top row N → K → I was a shallow bend and K dropped). Straight above N is x, the one
-     * letter ん never comes before: a stroke up through N to the key above it would pass
-     * N straight. P and M sit one key to the right. The weak spot left is A → N → P
-     * (さんぽ, ん + p is rare). ー stays O → right (a key of its own breaks the zigzag:
-     * ー → consonant → vowel runs straight down, design §8.10.4). V moves to X's left (M
-     * is no longer on the edge, a spill must point out of the keys). D → right = B and
-     * A → left = X stay as on アルテ改2 (outward, a second way), as do F (Y left and E's
-     * loop) and ー (O right).
+     * The right two columns are か・さ・た・は from the top with the voiced consonant to
+     * the right (K G, S Z, T D, H B); P H B (ぱ・は・ば) share the fourth row; W is to the
+     * right of N (わ・を・ん), R to the right of Y (や・ら), M to the right of X. The vowels
+     * stay along the bottom and E above A, so a word still zigzags (consonant → vowel
+     * down, vowel → consonant up). N stays on the left end of the second row with x
+     * above it (a corner for ん + consonant, design §8.10.3); with K S T Z D in the right
+     * two columns ん + か行・ざ行 bend deeper (かんじ). The simulation reads 0.08 points
+     * fewer words (frequency weighted) than XPHB／NMKD but more words by count (§8.10.6).
+     * Weak spots: A → E → R runs almost straight up and E drops (かんがえる, かえれば: a
+     * short rest on E makes it sure), R → Y → A (そりゃ), and P on the fourth row after
+     * N (さんぽ, えんぴつ: a short rest on P). Flicks: V on X's left (a spill out of the
+     * top-left corner), F on Y's left (a spill) and E's right (a loop in a word), x on
+     * A's left, ー on O's right, and D's up flick is the 10-key (as S's on アルテ改2; the
+     * 123 key on the left does the same). No D rule (N is a corner).
      */
     val ZIGZAG5_KEYS: List<List<Key>> = listOf(
         listOf(
             zigzag("X", 'x', ArteRole.CONSONANT, left = letter("V", 'v')),
+            zigzag("M", 'm', ArteRole.CONSONANT),
+            zigzag("K", 'k', ArteRole.CONSONANT),
+            zigzag("G", 'g', ArteRole.CONSONANT),
+        ),
+        listOf(
+            zigzag("N", 'n', ArteRole.CONSONANT),
+            zigzag("W", 'w', ArteRole.CONSONANT),
+            zigzag("S", 's', ArteRole.CONSONANT),
+            zigzag("Z", 'z', ArteRole.CONSONANT),
+        ),
+        listOf(
+            zigzag("Y", 'y', ArteRole.Y, left = letter("F", 'f')),
+            zigzag("R", 'r', ArteRole.CONSONANT),
+            zigzag("T", 't', ArteRole.CONSONANT),
+            zigzag("D", 'd', ArteRole.CONSONANT, up = NUMBER_SWITCH),
+        ),
+        listOf(
+            zigzag("E", 'e', ArteRole.VOWEL, left = asIs("〜"), right = letter("F", 'f')),
             zigzag("P", 'p', ArteRole.CONSONANT),
             zigzag("H", 'h', ArteRole.CONSONANT),
             zigzag("B", 'b', ArteRole.CONSONANT),
         ),
-        listOf(
-            zigzag("N", 'n', ArteRole.CONSONANT),
-            zigzag("M", 'm', ArteRole.CONSONANT),
-            zigzag("K", 'k', ArteRole.CONSONANT),
-            zigzag("D", 'd', ArteRole.CONSONANT, right = letter("B", 'b')),
-        ),
-        ZIGZAG_KEYS[1],
-        ZIGZAG_KEYS[2],
         ZIGZAG_KEYS[3],
     )
 

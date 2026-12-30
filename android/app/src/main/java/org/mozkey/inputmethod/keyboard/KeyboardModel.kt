@@ -229,9 +229,9 @@ enum class KeyboardMode {
     KANA_ARTE_ZIGZAG,
 
     /**
-     * アルテ改3 (design new-layout §8.9, §8.10): アルテ改2 with a fifth row, 4 × 5 keys of
-     * the same size (the keyboard one row taller): X P H B on top, N M K D below, then
-     * アルテ改2's three bottom rows; H B P x keys of their own.
+     * アルテ改3 (design new-layout §8.9, §8.10.6 案2'): 4 × 5 keys of アルテ改2's size (the
+     * keyboard one row taller): X M K G ／ N W S Z ／ Y R T D ／ E P H B ／ A U I O, the
+     * vowels along the bottom as on アルテ改2; H B P x keys of their own.
      */
     KANA_ARTE_ZIGZAG5,
 
@@ -427,13 +427,13 @@ object KeyboardLayouts {
         )
 
     // ---- かな (アルテローマ字改3) ----------------------------------------------
-    // ArteLayout.ZIGZAG5_KEYS (design new-layout §8.9, §8.10): アルテ改2's keys and function key
-    // weights with a fifth row on top. The rows keep their 54 dp, so the keyboard is one row
+    // ArteLayout.ZIGZAG5_KEYS (design new-layout §8.9, §8.10.6): 4 × 5 keys with アルテ改2's key
+    // and function key weights. The rows keep their 54 dp, so the keyboard is one row
     // (54 dp) taller than アルテ改2 (KeyboardView measures rows × row height) and the keys
     // keep their size; the side dock narrows the width only, as on アルテ改2. The function
     // columns stay as on アルテ改2 counted from the bottom (←/→, 記号/空白, ABC/⏎ by the
     // thumb), 🌐 and ⌫ stay in the top corners, and the new row between them gets the
-    // 10-key (123, also S → up) on the left and a second ⌫ on the right (⌫ two rows tall).
+    // 10-key (123, also D → up) on the left and a second ⌫ on the right (⌫ two rows tall).
     private fun kanaArteZigzag5(showSwitchKey: Boolean, functionWeight: Float): KeyboardLayout {
         val k = ArteLayout.ZIGZAG5_KEYS
         val w = functionWeight
