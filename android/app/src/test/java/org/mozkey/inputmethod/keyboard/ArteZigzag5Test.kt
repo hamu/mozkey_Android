@@ -213,19 +213,45 @@ class ArteZigzag5Test {
         assertEquals(zigzag.rowHeightDp, five.rowHeightDp)
         assertEquals(54f, five.rowHeightDp)
         assertEquals(zigzag.rows.size + 1, five.rows.size)
-        // The function columns: アルテ改2's counted from the bottom, 🌐 and ⌫ on the top row,
-        // and between them 123 (the 10-key) and a second ⌫.
+        // The function columns: アルテ改2's counted from the bottom, 🌐 on the top left with
+        // 123 (the 10-key) below it, ⌫ on the second row (as high as on アルテ改2's top row
+        // counted from the bottom) and the long vowel key ー in the top right corner.
         val fnLabels = five.rows.map { row -> row.filter { it.functional }.map { it.label } }
         val zigzagLabels = zigzag.rows.map { row -> row.filter { it.functional }.map { it.label } }
-        assertEquals(zigzagLabels[0], fnLabels[0])
+        assertEquals(listOf(zigzagLabels[0].first(), KeyboardLayouts.LABEL_LONG_VOWEL), fnLabels[0])
         assertEquals(listOf(ArteLayout.NUMBER_SWITCH_LABEL, KeyboardLayouts.LABEL_BACKSPACE), fnLabels[1])
         assertEquals(zigzagLabels.drop(1), fnLabels.drop(2))
         val number = five.rows[1].first()
         assertEquals(KeyAction.Function(FunctionKey.MODE_ARTE_NUMBER), number.action)
         assertFalse(number.repeatable)
         val backspaces = five.rows.flatten().filter { it.action == KeyAction.Function(FunctionKey.BACKSPACE) }
-        assertEquals(2, backspaces.size)
-        assertTrue(backspaces.all { it.repeatable && it.functional })
+        assertEquals(1, backspaces.size)
+        assertSame(five.rows[1].last(), backspaces.single())
+        assertTrue(backspaces.single().repeatable && backspaces.single().functional)
+        // ー: a tap sends '-' to Mozc, exactly as O's right flick (the romaji table makes it
+        // ー, extending the composition or starting one). Drawn as a function key and outside
+        // the アルテ keys (no stroke cell, no flicks), fired on release, not repeated.
+        val longVowel = five.rows[0].last()
+        val oKey = five.rows.flatten().single { it.arte != null && it.label == "O" }
+        assertEquals("ー", longVowel.label)
+        assertEquals(KeyAction.MozcChar('-'.code), longVowel.action)
+        assertEquals(oKey.flicks[Key.RIGHT]!!.action, longVowel.action)
+        assertTrue(longVowel.functional)
+        assertFalse(longVowel.repeatable)
+        assertFalse(longVowel.hasFlicks)
+        assertEquals(null, longVowel.arte)
+        assertEquals(null, ArteLayout.cell(longVowel, TrimTracker.Area(0f, 0f, 1f, 1f)))
+        // O's right ー (a flick, a spill in a word stroke) stays.
+        assertEquals("ー", oKey.flicks[Key.RIGHT]!!.label)
+        // Only アルテ改3 has the key: every other layout's right column is as before.
+        for (mode in KeyboardMode.entries - KeyboardMode.KANA_ARTE_ZIGZAG5) {
+            for (switchKey in listOf(true, false)) {
+                assertTrue(
+                    mode.name,
+                    KeyboardLayouts.forMode(mode, switchKey).rows.flatten().none { it.label == KeyboardLayouts.LABEL_LONG_VOWEL && it.functional },
+                )
+            }
+        }
         for (switchKey in listOf(true, false)) {
             val l = KeyboardLayouts.forMode(KeyboardMode.KANA_ARTE_ZIGZAG5, switchKey)
             assertEquals(List(5) { 6 }, l.rows.map { it.size })

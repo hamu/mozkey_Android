@@ -310,6 +310,15 @@ object KeyboardLayouts {
     private fun fn(label: String, key: FunctionKey, weight: Float = 1f, repeatable: Boolean = false) =
         Key(label, KeyAction.Function(key), weight = weight, functional = true, repeatable = repeatable)
 
+    /**
+     * The long vowel key ー of アルテ改3's function column: a tap sends '-' to Mozc like
+     * O's right flick (the QWERTY mobile romaji table makes it ー). Functional so it is
+     * drawn like its column and stays outside the character area; not repeatable, and a
+     * long press does nothing of its own (only function actions have one).
+     */
+    private fun longVowelKey(weight: Float) =
+        Key(LABEL_LONG_VOWEL, KeyAction.MozcChar('-'.code), weight = weight, functional = true)
+
     /** The IME-switch slot: the real key, or an inert blank key that keeps the
      *  layout's geometry unchanged when the switch key is hidden. */
     private fun switchKeySlot(showSwitchKey: Boolean, weight: Float = 1f): Key =
@@ -361,6 +370,7 @@ object KeyboardLayouts {
     private fun kana(labels: String): Key = flick(labels, FlickCodes.KANA_KEYS.getValue(labels))
 
     const val LABEL_BACKSPACE = "⌫"
+    const val LABEL_LONG_VOWEL = "ー"
     const val LABEL_ENTER = "⏎"
     const val LABEL_SPACE = "空白"
     const val LABEL_SWITCH_IME = "🌐"
@@ -432,8 +442,12 @@ object KeyboardLayouts {
     // (54 dp) taller than アルテ改2 (KeyboardView measures rows × row height) and the keys
     // keep their size; the side dock narrows the width only, as on アルテ改2. The function
     // columns stay as on アルテ改2 counted from the bottom (←/→, 記号/空白, ABC/⏎ by the
-    // thumb), 🌐 and ⌫ stay in the top corners, and the new row between them gets the
-    // 10-key (123, also D → up) on the left and a second ⌫ on the right (⌫ two rows tall).
+    // thumb), 🌐 stays in the top left corner, and the new row between them gets the
+    // 10-key (123, also D → up) on the left. On the right ⌫ stays where it is on アルテ改2
+    // counted from the bottom (the second row), and the top right corner, a second ⌫ until 2026-12-31,
+    // is the long vowel key ー (owner's decision): the same '-' as O's right flick, through
+    // the romaji table (ー in the composition). It is drawn and placed as a function key
+    // so the character area (trim flick, strokes) stays the 4 × 5 keys.
     private fun kanaArteZigzag5(showSwitchKey: Boolean, functionWeight: Float): KeyboardLayout {
         val k = ArteLayout.ZIGZAG5_KEYS
         val w = functionWeight
@@ -441,8 +455,7 @@ object KeyboardLayouts {
             rowHeightDp = 54f,
             trim = TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false),
             rows = listOf(
-                listOf(switchKeySlot(showSwitchKey, w)) + k[0] +
-                    fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, weight = w, repeatable = true),
+                listOf(switchKeySlot(showSwitchKey, w)) + k[0] + longVowelKey(w),
                 listOf(fn(ArteLayout.NUMBER_SWITCH_LABEL, FunctionKey.MODE_ARTE_NUMBER, weight = w)) + k[1] +
                     fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, weight = w, repeatable = true),
                 listOf(fn("←", FunctionKey.LEFT, weight = w, repeatable = true)) + k[2] +
