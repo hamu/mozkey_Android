@@ -282,6 +282,47 @@ object ArteLayout {
     )
 
     /**
+     * アルテ改3 (design new-layout §8.9 "T_nTop"): アルテ改2 ([ZIGZAG_KEYS]) with a fifth row
+     * on top, the keys of the same size (the keyboard grows by one row, 54 dp):
+     *
+     * ```
+     *   P                N            H             B
+     *   M (左 V)         X            K             D (右 B)
+     *   Y (左 F)         T            R             S (上 123)
+     *   E (左 〜・右 F)  G            Z             W
+     *   A (左 X・下 ？)  U (下 、)     I (下 。)     O (右 ー・下 ！)
+     * ```
+     *
+     * The three rows at the bottom are アルテ改2's, where they were. H B P get keys of
+     * their own where the finger went for them on アルテ改2: P above M (M → up), H above K
+     * (K → up), B above D (was D → right); x gets the key N leaves (x was A → left). N stays
+     * on the top row: a word comes to N from below and leaves it downward (or sideways to
+     * P H), so N is still always a corner (design §8.6). With N on the second row, ん before
+     * a ぱ行・ば行・は行 key above it would be a straight pass (しんぱい → しぱい; §8.9).
+     * No spill and no first-letter flick for は行・ば行・ぱ行 or the small kana any more.
+     * M's and K's up flicks are gone (they point at P and H now); D → right = B and
+     * A → left = X stay as on アルテ改2 (outward, a second way while relearning), as do V
+     * (M left), F (Y left and E's loop) and ー (O right).
+     */
+    val ZIGZAG5_KEYS: List<List<Key>> = listOf(
+        listOf(
+            zigzag("P", 'p', ArteRole.CONSONANT),
+            zigzag("N", 'n', ArteRole.CONSONANT),
+            zigzag("H", 'h', ArteRole.CONSONANT),
+            zigzag("B", 'b', ArteRole.CONSONANT),
+        ),
+        listOf(
+            zigzag("M", 'm', ArteRole.CONSONANT, left = letter("V", 'v')),
+            zigzag("X", 'x', ArteRole.CONSONANT),
+            zigzag("K", 'k', ArteRole.CONSONANT),
+            zigzag("D", 'd', ArteRole.CONSONANT, right = letter("B", 'b')),
+        ),
+        ZIGZAG_KEYS[1],
+        ZIGZAG_KEYS[2],
+        ZIGZAG_KEYS[3],
+    )
+
+    /**
      * Flick consonants after which Y is not a target: the QWERTY mobile table has no
      * "qy…" row at all (Q → Y → A would enter "qや"). x l c v have their rows
      * (xya = ゃ, lya = ゃ, cya = ちゃ, vya = ゔゃ).

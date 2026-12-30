@@ -229,6 +229,13 @@ enum class KeyboardMode {
     KANA_ARTE_ZIGZAG,
 
     /**
+     * アルテ改3 (design new-layout §8.9 "T_nTop"): アルテ改2 with a fifth row, 4 × 5 keys of
+     * the same size (the keyboard one row taller): P N H B on top, M X K D below, then
+     * アルテ改2's three bottom rows; H B P x keys of their own.
+     */
+    KANA_ARTE_ZIGZAG5,
+
+    /**
      * The アルテ 10-key digits (design §6.5, Phase 3), reached by the S up flick. A kana
      * mode: the digits go into the composition (half-width, MozcAsIs).
      */
@@ -241,7 +248,7 @@ enum class KeyboardMode {
     /** The kana keyboards: keys go through Mozc, and ⌫ / space edit the composition. */
     val isKana: Boolean
         get() = this == KANA_FLICK || this == KANA_QWERTY || this == KANA_ARTE || this == KANA_ARTE_KAI ||
-            this == KANA_ARTE_ZIGZAG || this == KANA_ARTE_NUMBER
+            this == KANA_ARTE_ZIGZAG || this == KANA_ARTE_ZIGZAG5 || this == KANA_ARTE_NUMBER
 }
 
 object KeyboardLayouts {
@@ -260,6 +267,7 @@ object KeyboardLayouts {
         KeyboardMode.KANA_ARTE -> kanaArte(showSwitchKey, functionKeyWeight(mode, functionKeyScale))
         KeyboardMode.KANA_ARTE_KAI -> kanaArteKai(showSwitchKey, functionKeyWeight(mode, functionKeyScale))
         KeyboardMode.KANA_ARTE_ZIGZAG -> kanaArteZigzag(showSwitchKey, functionKeyWeight(mode, functionKeyScale))
+        KeyboardMode.KANA_ARTE_ZIGZAG5 -> kanaArteZigzag5(showSwitchKey, functionKeyWeight(mode, functionKeyScale))
         KeyboardMode.KANA_ARTE_NUMBER -> kanaArteNumber(showSwitchKey, functionKeyWeight(mode, functionKeyScale))
         KeyboardMode.ALPHABET -> alphabet
         KeyboardMode.ALPHABET_FLICK -> if (showSwitchKey) alphabetFlickWithSwitch else alphabetFlickNoSwitch
@@ -270,18 +278,23 @@ object KeyboardLayouts {
     /** The layouts whose function key columns follow the 機能キーの幅 setting: the アルテ frames. */
     fun hasScalableFunctionKeys(mode: KeyboardMode): Boolean =
         mode == KeyboardMode.KANA_ARTE || mode == KeyboardMode.KANA_ARTE_KAI ||
-            mode == KeyboardMode.KANA_ARTE_ZIGZAG || mode == KeyboardMode.KANA_ARTE_NUMBER
+            mode == KeyboardMode.KANA_ARTE_ZIGZAG || mode == KeyboardMode.KANA_ARTE_ZIGZAG5 ||
+            mode == KeyboardMode.KANA_ARTE_NUMBER
 
     /**
      * The weight of each function key in the side columns of [mode] at the setting
-     * [scale]: the standard weight (アルテ改2 [ArteLayout.ZIGZAG_FUNCTION_WEIGHT], アルテ,
+     * [scale]: the standard weight (アルテ改2 and アルテ改3 [ArteLayout.ZIGZAG_FUNCTION_WEIGHT], アルテ,
      * アルテ改 and the 10-key 1) × the scale within its range. At scale 1 it is exactly the
      * standard weight. Layouts without such columns ([hasScalableFunctionKeys]) give 1
      * whatever the scale.
      */
     fun functionKeyWeight(mode: KeyboardMode, scale: Float): Float {
         if (!hasScalableFunctionKeys(mode)) return 1f
-        val standard = if (mode == KeyboardMode.KANA_ARTE_ZIGZAG) ArteLayout.ZIGZAG_FUNCTION_WEIGHT else 1f
+        val standard = if (mode == KeyboardMode.KANA_ARTE_ZIGZAG || mode == KeyboardMode.KANA_ARTE_ZIGZAG5) {
+            ArteLayout.ZIGZAG_FUNCTION_WEIGHT
+        } else {
+            1f
+        }
         val s = ArteLayout.functionScale(scale)
         return if (s == 1f) standard else standard * s
     }
@@ -412,6 +425,33 @@ object KeyboardLayouts {
             ArteLayout.ZIGZAG_KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false),
             functionWeight,
         )
+
+    // ---- かな (アルテローマ字改3) ----------------------------------------------
+    // ArteLayout.ZIGZAG5_KEYS (design new-layout §8.9): アルテ改2's keys and function key
+    // weights with a fifth row on top. The rows keep their 54 dp, so the keyboard is one row
+    // (54 dp) taller than アルテ改2 (KeyboardView measures rows × row height) and the keys
+    // keep their size; the side dock narrows the width only, as on アルテ改2. The function
+    // columns stay as on アルテ改2 counted from the bottom (←/→, 記号/空白, ABC/⏎ by the
+    // thumb), 🌐 and ⌫ stay in the top corners, and the new row between them gets the
+    // 10-key (123, also S → up) on the left and a second ⌫ on the right (⌫ two rows tall).
+    private fun kanaArteZigzag5(showSwitchKey: Boolean, functionWeight: Float): KeyboardLayout {
+        val k = ArteLayout.ZIGZAG5_KEYS
+        val w = functionWeight
+        return KeyboardLayout(
+            rowHeightDp = 54f,
+            trim = TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false),
+            rows = listOf(
+                listOf(switchKeySlot(showSwitchKey, w)) + k[0] +
+                    fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, weight = w, repeatable = true),
+                listOf(fn(ArteLayout.NUMBER_SWITCH_LABEL, FunctionKey.MODE_ARTE_NUMBER, weight = w)) + k[1] +
+                    fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, weight = w, repeatable = true),
+                listOf(fn("←", FunctionKey.LEFT, weight = w, repeatable = true)) + k[2] +
+                    fn("→", FunctionKey.RIGHT, weight = w, repeatable = true),
+                listOf(fn("記号", FunctionKey.MODE_SYMBOL, weight = w)) + k[3] + fn(LABEL_SPACE, FunctionKey.SPACE, weight = w),
+                listOf(fn("ABC", FunctionKey.MODE_ALPHABET, weight = w)) + k[4] + fn(LABEL_ENTER, FunctionKey.ENTER, weight = w),
+            ),
+        )
+    }
 
     // ---- かな (アルテ・テンキー) ------------------------------------------------
     // The same function key columns around the phone-order digits (ArteLayout.NUMBER_KEYS,

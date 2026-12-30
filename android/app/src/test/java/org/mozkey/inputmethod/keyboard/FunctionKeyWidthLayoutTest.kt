@@ -13,13 +13,15 @@ import org.junit.Test
 class FunctionKeyWidthLayoutTest {
 
     private val arteModes = listOf(
-        KeyboardMode.KANA_ARTE, KeyboardMode.KANA_ARTE_KAI, KeyboardMode.KANA_ARTE_ZIGZAG, KeyboardMode.KANA_ARTE_NUMBER,
+        KeyboardMode.KANA_ARTE, KeyboardMode.KANA_ARTE_KAI, KeyboardMode.KANA_ARTE_ZIGZAG, KeyboardMode.KANA_ARTE_ZIGZAG5,
+        KeyboardMode.KANA_ARTE_NUMBER,
     )
+    private val zigzagModes = setOf(KeyboardMode.KANA_ARTE_ZIGZAG, KeyboardMode.KANA_ARTE_ZIGZAG5)
     private val otherModes = KeyboardMode.entries - arteModes.toSet()
     private val scales = listOf(0.7f, 0.75f, 0.85f, 0.95f, 1.05f, 1.1f)
 
     private fun standardWeight(mode: KeyboardMode) =
-        if (mode == KeyboardMode.KANA_ARTE_ZIGZAG) ArteLayout.ZIGZAG_FUNCTION_WEIGHT else 1f
+        if (mode in zigzagModes) ArteLayout.ZIGZAG_FUNCTION_WEIGHT else 1f
 
     /** What a key is drawn and acts by, but its width (keys and flicks are built anew per call). */
     private fun look(key: Key): List<Any?> = listOf(
@@ -69,13 +71,13 @@ class FunctionKeyWidthLayoutTest {
                 sig(KeyboardLayouts.forMode(mode, switchKey, 1f)),
             )
         }
-        // The weights before the setting: アルテ改2 0.8 (rows of 4.6), the others 1 (rows of 5).
+        // The weights before the setting: アルテ改2 and アルテ改3 0.8 (rows of 4.6), the others 1 (rows of 5).
         for (mode in arteModes) {
             val l = KeyboardLayouts.forMode(mode)
             assertEquals("$mode", standardWeight(mode), KeyboardLayouts.functionKeyWeight(mode, 1f))
             for (row in l.rows) {
                 assertTrue("$mode", row.filter { it.functional }.all { it.weight == standardWeight(mode) })
-                assertEquals("$mode", if (mode == KeyboardMode.KANA_ARTE_ZIGZAG) 4.6f else 5f, rowWeight(row), 1e-5f)
+                assertEquals("$mode", if (mode in zigzagModes) 4.6f else 5f, rowWeight(row), 1e-5f)
             }
         }
         // On a 350 dp row: アルテ 70 dp keys, アルテ改2 57.07 dp keys behind 60.87 dp function keys.
@@ -83,6 +85,9 @@ class FunctionKeyWidthLayoutTest {
         assertEquals(70f, functionKeyWidth(KeyboardMode.KANA_ARTE, 1f, 350f), 1e-3f)
         assertEquals(57.065f, mainKeyWidth(KeyboardMode.KANA_ARTE_ZIGZAG, 1f, 350f), 1e-3f)
         assertEquals(60.870f, functionKeyWidth(KeyboardMode.KANA_ARTE_ZIGZAG, 1f, 350f), 1e-3f)
+        // アルテ改3: the same widths as アルテ改2 (the fifth row weighs the same).
+        assertEquals(57.065f, mainKeyWidth(KeyboardMode.KANA_ARTE_ZIGZAG5, 1f, 350f), 1e-3f)
+        assertEquals(60.870f, functionKeyWidth(KeyboardMode.KANA_ARTE_ZIGZAG5, 1f, 350f), 1e-3f)
     }
 
     @Test

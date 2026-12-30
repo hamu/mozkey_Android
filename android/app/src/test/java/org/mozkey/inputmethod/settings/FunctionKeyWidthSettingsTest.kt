@@ -143,5 +143,6 @@ class FunctionKeyWidthSettingsTest {
         assertTrue(KanaLayout.ARTE.functionKeyWidthApplies)
         assertTrue(KanaLayout.ARTE_KAI.functionKeyWidthApplies)
         assertTrue(KanaLayout.ARTE_ZIGZAG.functionKeyWidthApplies)
+        assertTrue(KanaLayout.ARTE_ZIGZAG5.functionKeyWidthApplies)
     }
 }

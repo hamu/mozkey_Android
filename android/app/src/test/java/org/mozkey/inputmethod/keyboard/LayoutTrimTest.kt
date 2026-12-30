@@ -48,9 +48,9 @@ class LayoutTrimTest {
     @Test
     fun otherLayoutsHaveNoTrim() {
         for (mode in KeyboardMode.entries) {
-            // アルテ改 and アルテ改2 have アルテ's trim (ArteKaiTest, ArteZigzagTest).
+            // アルテ改, アルテ改2 and アルテ改3 have アルテ's trim (ArteKaiTest, ArteZigzagTest, ArteZigzag5Test).
             if (mode == KeyboardMode.KANA_FLICK || mode == KeyboardMode.KANA_ARTE || mode == KeyboardMode.KANA_ARTE_KAI ||
-                mode == KeyboardMode.KANA_ARTE_ZIGZAG
+                mode == KeyboardMode.KANA_ARTE_ZIGZAG || mode == KeyboardMode.KANA_ARTE_ZIGZAG5
             ) {
                 continue
             }

@@ -7,17 +7,19 @@ import org.mozkey.inputmethod.keyboard.KeyboardMode
  * strokes from a consonant to a vowel), or アルテローマ字改 (the same keys with other
  * flicks and N registered on entry, design new-layout §3.1 A0 + §4.1 D), or
  * アルテローマ字改2 (4 × 4 keys with the vowels along the bottom, design new-layout §8.7
- * "g44p2"). Stored as "flick" / "qwerty" / "arte" / "arte_kai" / "arte_zigzag".
+ * "g44p2"), or アルテローマ字改3 (アルテ改2 with a fifth row: H B P x keys of their own, N still on
+ * the top row, design new-layout §8.9). Stored as "flick" / "qwerty" / "arte" / "arte_kai" / "arte_zigzag" / "arte_zigzag5".
  */
 enum class KanaLayout(val stored: String, val mode: KeyboardMode) {
     FLICK("flick", KeyboardMode.KANA_FLICK),
     QWERTY("qwerty", KeyboardMode.KANA_QWERTY),
     ARTE("arte", KeyboardMode.KANA_ARTE),
     ARTE_KAI("arte_kai", KeyboardMode.KANA_ARTE_KAI),
-    ARTE_ZIGZAG("arte_zigzag", KeyboardMode.KANA_ARTE_ZIGZAG);
+    ARTE_ZIGZAG("arte_zigzag", KeyboardMode.KANA_ARTE_ZIGZAG),
+    ARTE_ZIGZAG5("arte_zigzag5", KeyboardMode.KANA_ARTE_ZIGZAG5);
 
-    /** アルテ, アルテ改 or アルテ改2: アルテ keys with strokes, sending romaji to the QWERTY mobile table. */
-    val isArte: Boolean get() = this == ARTE || this == ARTE_KAI || this == ARTE_ZIGZAG
+    /** アルテ, アルテ改, アルテ改2 or アルテ改3: アルテ keys with strokes, sending romaji to the QWERTY mobile table. */
+    val isArte: Boolean get() = this == ARTE || this == ARTE_KAI || this == ARTE_ZIGZAG || this == ARTE_ZIGZAG5
 
     /**
      * The turn flick settings (turn flick, digits, trim) only act on the 12-key kana
@@ -42,13 +44,13 @@ enum class KanaLayout(val stored: String, val mode: KeyboardMode) {
     fun trimSettingApplies(turnFlick: Boolean): Boolean = when (this) {
         FLICK -> turnFlick
         QWERTY -> false
-        ARTE, ARTE_KAI, ARTE_ZIGZAG -> true
+        ARTE, ARTE_KAI, ARTE_ZIGZAG, ARTE_ZIGZAG5 -> true
     }
 
     companion object {
         /**
          * Anything unknown (or missing) reads as [FLICK], the default before this
-         * setting had more than two values; an older build reads "arte" (and "arte_kai", "arte_zigzag")
+         * setting had more than two values; an older build reads "arte" (and "arte_kai", "arte_zigzag", "arte_zigzag5")
          * as FLICK too.
          */
         fun fromStored(value: String?): KanaLayout = entries.firstOrNull { it.stored == value } ?: FLICK

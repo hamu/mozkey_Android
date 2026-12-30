@@ -25,8 +25,12 @@ class KanaLayoutTest {
     @Test
     fun roundTrip() {
         for (layout in KanaLayout.entries) assertEquals(layout, KanaLayout.fromStored(layout.stored))
-        // "arte_kai" (アルテ改), then "arte_zigzag" (アルテ改2) added after the existing values; those are unchanged.
-        assertEquals(listOf("flick", "qwerty", "arte", "arte_kai", "arte_zigzag"), KanaLayout.entries.map { it.stored })
+        // "arte_kai" (アルテ改), then "arte_zigzag" (アルテ改2), then "arte_zigzag5" (アルテ改3) added after
+        // the existing values; those are unchanged.
+        assertEquals(
+            listOf("flick", "qwerty", "arte", "arte_kai", "arte_zigzag", "arte_zigzag5"),
+            KanaLayout.entries.map { it.stored },
+        )
     }
 
     @Test
