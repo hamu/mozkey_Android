@@ -10,12 +10,12 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 
 /**
- * アルテローマ字改3 (design new-layout §8.9): アルテ改2 (ArteZigzagTest) with a fifth row on
- * top, 4 × 5 keys of the same size: P N H B on top, M X K D below, then アルテ改2's three
- * bottom rows. H B P x are keys of their own, N stays on the top row. The same synthetic
- * paths as ArteZigzagTest (1 px = 1 dp, 3 dp gaps) on a 350 dp row (side-docked 210 dp).
- * Words that touch none of P N H B X are drawn on the same relative geometry as on アルテ改2
- * (the four rows from M X K D down are アルテ改2's, X where N was).
+ * アルテローマ字改3 (design new-layout §8.9, §8.10): アルテ改2 (ArteZigzagTest) with a fifth
+ * row on top, 4 × 5 keys of the same size: X P H B on top, N M K D below, then アルテ改2's
+ * three bottom rows. H B P x are keys of their own, N is on the left end of the second row
+ * with x above it. The same synthetic paths as ArteZigzagTest (1 px = 1 dp, 3 dp gaps) on
+ * a 350 dp row (side-docked 210 dp). K D and the three bottom rows are where アルテ改2 has
+ * them (one row lower on the keyboard).
  */
 class ArteZigzag5Test {
 
@@ -146,8 +146,8 @@ class ArteZigzag5Test {
     fun theKeysOfArteZigzag5() {
         assertEquals(
             listOf(
-                listOf("P", "N", "H", "B"),
-                listOf("M", "X", "K", "D"),
+                listOf("X", "P", "H", "B"),
+                listOf("N", "M", "K", "D"),
                 listOf("Y", "T", "R", "S"),
                 listOf("E", "G", "Z", "W"),
                 listOf("A", "U", "I", "O"),
@@ -169,7 +169,7 @@ class ArteZigzag5Test {
             assertEquals(key.label, role, key.arte)
             assertEquals(key.label, ArteLayout.ZIGZAG_KEY_WEIGHT, key.weight)
         }
-        // No D rule: N on the top row is a corner, as on アルテ改2.
+        // No D rule: N on the left end of the second row is a corner (design §8.10.3).
         assertTrue(keys.none { it.arteEntry })
         assertTrue(standard.cells.none { it.entryRegisters })
     }
@@ -177,12 +177,12 @@ class ArteZigzag5Test {
     @Test
     fun theFlicksOfArteZigzag5() {
         val keys = ArteLayout.ZIGZAG5_KEYS.flatten().associateBy { it.label }
-        // The new keys and N have no flicks; M keeps V (left), D keeps B (right); M's and K's
-        // up flicks are gone (they point at P and H, keys now).
-        for (label in listOf("P", "N", "H", "B", "X", "K", "T", "R", "G", "Z", "W")) {
+        // The new keys, N and M have no flicks; V is X's left (on the edge: M is no longer),
+        // D keeps B (right); M's and K's up flicks are gone (P and H are keys now).
+        for (label in listOf("P", "N", "H", "B", "M", "K", "T", "R", "G", "Z", "W")) {
             assertTrue(label, keys.getValue(label).flicks.all { it == null })
         }
-        assertEquals(listOf('v', null, null, null), flickLetters(keys.getValue("M")))
+        assertEquals(listOf('v', null, null, null), flickLetters(keys.getValue("X")))
         assertEquals(listOf(null, null, 'b', null), flickLetters(keys.getValue("D")))
         // アルテ改2's rows as they were.
         assertEquals(listOf('f', null, null, null), flickLetters(keys.getValue("Y")))
@@ -241,9 +241,11 @@ class ArteZigzag5Test {
         assertEquals(350f / 4.6f, standard.w, 1e-3f)
         assertEquals(54.065f, standard.cell("K").width, 1e-3f)
         assertEquals(31.239f, docked.cell("K").width, 1e-3f)
-        assertEquals(62.370f, standard.cell("P").area.left, 1e-3f)
+        assertEquals(62.370f, standard.cell("X").area.left, 1e-3f)
         assertEquals(287.630f, standard.cell("O").area.right, 1e-3f)
-        assertEquals(1.5f, standard.cell("P").area.top, 1e-3f)
+        assertEquals(1.5f, standard.cell("X").area.top, 1e-3f)
+        assertEquals(54f + 1.5f, standard.cell("N").area.top, 1e-3f)
+        assertEquals(62.370f, standard.cell("N").area.left, 1e-3f)
         assertEquals(54f + 1.5f, standard.cell("K").area.top, 1e-3f)
         assertEquals(270f - 1.5f, standard.cell("A").area.bottom, 1e-3f)
     }
@@ -268,7 +270,7 @@ class ArteZigzag5Test {
             for (label in listOf("P", "H", "B", "X", "K", "M", "D")) {
                 assertEquals("$g $label", label.lowercase(), Word(g, label).by(3f, 3f).up())
             }
-            assertEquals("$g", "va", Word(g, "M").by(-30f, 0f).path("A").up())
+            assertEquals("$g", "va", Word(g, "X").by(-30f, 0f).path("A").up())
             assertEquals("$g", "ba", Word(g, "D").by(30f, 0f).path("A").up())
             assertEquals("$g", "x", Word(g, "A").by(-30f, 0f).up())
             assertEquals("$g", "fa", Word(g, "Y").by(-30f, 0f).path("A").up())
@@ -301,8 +303,9 @@ class ArteZigzag5Test {
             Triple("B", "A", "ba"),
             Triple("B", "O", "bo"), // straight down through D, S, W
             Triple("B", "OKU", "boku"),
-            Triple("P", "A", "pa"), // straight down through M, Y, E
-            Triple("X", "A", "xa"),
+            Triple("P", "A", "pa"),
+            Triple("P", "OKA", "poka"),
+            Triple("X", "A", "xa"), // straight down through N, Y, E
         )
         for (g in both) {
             for ((key, path, want) in words) assertEquals("$g $key$path", want, word(g, key, path))
@@ -311,18 +314,43 @@ class ArteZigzag5Test {
         }
     }
 
-    /** ん before a top-row key: N is a corner, the key after it too (しんぱい, ぜんぶ). */
+    /**
+     * ん before a consonant: N (second row, left end) is a corner and so is the key after it,
+     * above (しんぱい, ぜんぶ) or to the right / below (げんき, ぎんこう, うんめい, かんそう;
+     * with N on the top row N → K → I bent too little and K dropped, design §8.10.2).
+     */
     @Test
-    fun nBeforeTheTopRow() {
+    fun nBeforeAConsonant() {
+        val words = listOf(
+            Triple("S", "INPAI", "sinpai"),
+            Triple("Z", "ENBU", "zenbu"),
+            Triple("G", "ENKI", "genki"),
+            Triple("G", "INKOU", "ginkou"),
+            Triple("T", "ENKI", "tenki"),
+            Triple("U", "NMEI", "unmei"),
+            Triple("K", "ANSOU", "kansou"),
+            Triple("S", "ANMA", "sanma"),
+            Triple("K", "INMU", "kinmu"),
+            Triple("H", "ANBAI", "hanbai"),
+        )
         for (g in both) {
-            assertEquals("$g", "sinpai", word(g, "S", "INPAI"))
+            for ((key, path, want) in words) assertEquals("$g $key$path", want, word(g, key, path))
             assertEquals("$g", "しんぱい", RomajiComposer.compose(word(g, "S", "INPAI")))
-            assertEquals("$g", "zenbu", word(g, "Z", "ENBU"))
-            assertEquals("$g", "ぜんぶ", RomajiComposer.compose(word(g, "Z", "ENBU")))
+            assertEquals("$g", "げんき", RomajiComposer.compose(word(g, "G", "ENKI")))
         }
     }
 
-    /** N on the top row: となり・とれない as on アルテ改2, a rest on N counts on. */
+    /** A → N → P bends little (さんぽ): a rest on N makes P a corner (nn is still one ん). */
+    @Test
+    fun aRestOnNBeforeP() {
+        for (g in both) {
+            val sanpo = Word(g, "S").path("AN").rest(two).path("PO").up()
+            assertEquals("$g", "sannpo", sanpo)
+            assertEquals("$g", "さんぽ", RomajiComposer.compose(sanpo))
+        }
+    }
+
+    /** N on the second row: となり・とれない, a rest on N counts on. */
     @Test
     fun wordsWithN() {
         for (g in both) {
@@ -337,7 +365,7 @@ class ArteZigzag5Test {
         }
     }
 
-    /** Words off P N H B X are drawn on アルテ改2's geometry: the same romaji. */
+    /** Everyday words, as on アルテ改2 (M one key to the right of where アルテ改2 has N). */
     @Test
     fun wordsAsOnArteZigzag() {
         val words = listOf(
@@ -361,7 +389,7 @@ class ArteZigzag5Test {
 
     // ------------------------------------------------------------ はみ出し (W2)
 
-    /** The spill letters left: V on M's left, B on D's right, x on A's left, ー on O's right, F on Y's left. */
+    /** The spill letters left: V on X's left, B on D's right, x on A's left, ー on O's right, F on Y's left. */
     @Test
     fun theSpillLettersOfArteZigzag5() {
         for (g in both) {
@@ -391,7 +419,7 @@ class ArteZigzag5Test {
             val r = Key.RIGHT
             assertEquals(
                 "$g",
-                mapOf("M$l" to 'v', "D$r" to 'b', "A$l" to 'x', "O$r" to '-', "Y$l" to 'f'),
+                mapOf("X$l" to 'v', "D$r" to 'b', "A$l" to 'x', "O$r" to '-', "Y$l" to 'f'),
                 found,
             )
         }

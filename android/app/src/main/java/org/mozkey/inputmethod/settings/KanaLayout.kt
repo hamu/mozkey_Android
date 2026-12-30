@@ -7,8 +7,8 @@ import org.mozkey.inputmethod.keyboard.KeyboardMode
  * strokes from a consonant to a vowel), or アルテローマ字改 (the same keys with other
  * flicks and N registered on entry, design new-layout §3.1 A0 + §4.1 D), or
  * アルテローマ字改2 (4 × 4 keys with the vowels along the bottom, design new-layout §8.7
- * "g44p2"), or アルテローマ字改3 (アルテ改2 with a fifth row: H B P x keys of their own, N still on
- * the top row, design new-layout §8.9). Stored as "flick" / "qwerty" / "arte" / "arte_kai" / "arte_zigzag" / "arte_zigzag5".
+ * "g44p2"), or アルテローマ字改3 (アルテ改2 with a fifth row: H B P x keys of their own, N on the
+ * left end of the second row, design new-layout §8.9, §8.10). Stored as "flick" / "qwerty" / "arte" / "arte_kai" / "arte_zigzag" / "arte_zigzag5".
  */
 enum class KanaLayout(val stored: String, val mode: KeyboardMode) {
     FLICK("flick", KeyboardMode.KANA_FLICK),

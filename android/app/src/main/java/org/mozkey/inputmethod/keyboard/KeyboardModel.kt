@@ -229,8 +229,8 @@ enum class KeyboardMode {
     KANA_ARTE_ZIGZAG,
 
     /**
-     * アルテ改3 (design new-layout §8.9 "T_nTop"): アルテ改2 with a fifth row, 4 × 5 keys of
-     * the same size (the keyboard one row taller): P N H B on top, M X K D below, then
+     * アルテ改3 (design new-layout §8.9, §8.10): アルテ改2 with a fifth row, 4 × 5 keys of
+     * the same size (the keyboard one row taller): X P H B on top, N M K D below, then
      * アルテ改2's three bottom rows; H B P x keys of their own.
      */
     KANA_ARTE_ZIGZAG5,
@@ -427,7 +427,7 @@ object KeyboardLayouts {
         )
 
     // ---- かな (アルテローマ字改3) ----------------------------------------------
-    // ArteLayout.ZIGZAG5_KEYS (design new-layout §8.9): アルテ改2's keys and function key
+    // ArteLayout.ZIGZAG5_KEYS (design new-layout §8.9, §8.10): アルテ改2's keys and function key
     // weights with a fifth row on top. The rows keep their 54 dp, so the keyboard is one row
     // (54 dp) taller than アルテ改2 (KeyboardView measures rows × row height) and the keys
     // keep their size; the side dock narrows the width only, as on アルテ改2. The function

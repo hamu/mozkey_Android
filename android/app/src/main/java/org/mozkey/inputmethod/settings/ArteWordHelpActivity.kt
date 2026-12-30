@@ -36,7 +36,7 @@ class ArteWordHelpActivity : Activity() {
                 content.addView(ui.sectionTitle(getString(R.string.arte_help_zigzag_title)))
                 content.addView(ui.card(ui.block(note(R.string.arte_help_zigzag_text))))
             }
-            // アルテ改3 (design new-layout §8.9): アルテ改2's card for the 4 × 5 keys.
+            // アルテ改3 (design new-layout §8.9, §8.10): アルテ改2's card for the 4 × 5 keys.
             KanaLayout.ARTE_ZIGZAG5 -> {
                 content.addView(ui.sectionTitle(getString(R.string.arte_help_zigzag5_title)))
                 content.addView(ui.card(ui.block(note(R.string.arte_help_zigzag5_text))))

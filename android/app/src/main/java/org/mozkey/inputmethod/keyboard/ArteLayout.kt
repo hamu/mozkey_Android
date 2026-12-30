@@ -282,38 +282,41 @@ object ArteLayout {
     )
 
     /**
-     * アルテ改3 (design new-layout §8.9 "T_nTop"): アルテ改2 ([ZIGZAG_KEYS]) with a fifth row
+     * アルテ改3 (design new-layout §8.9, §8.10): アルテ改2 ([ZIGZAG_KEYS]) with a fifth row
      * on top, the keys of the same size (the keyboard grows by one row, 54 dp):
      *
      * ```
-     *   P                N            H             B
-     *   M (左 V)         X            K             D (右 B)
+     *   X (左 V)         P            H             B
+     *   N                M            K             D (右 B)
      *   Y (左 F)         T            R             S (上 123)
      *   E (左 〜・右 F)  G            Z             W
      *   A (左 X・下 ？)  U (下 、)     I (下 。)     O (右 ー・下 ！)
      * ```
      *
-     * The three rows at the bottom are アルテ改2's, where they were. H B P get keys of
-     * their own where the finger went for them on アルテ改2: P above M (M → up), H above K
-     * (K → up), B above D (was D → right); x gets the key N leaves (x was A → left). N stays
-     * on the top row: a word comes to N from below and leaves it downward (or sideways to
-     * P H), so N is still always a corner (design §8.6). With N on the second row, ん before
-     * a ぱ行・ば行・は行 key above it would be a straight pass (しんぱい → しぱい; §8.9).
-     * No spill and no first-letter flick for は行・ば行・ぱ行 or the small kana any more.
-     * M's and K's up flicks are gone (they point at P and H now); D → right = B and
-     * A → left = X stay as on アルテ改2 (outward, a second way while relearning), as do V
-     * (M left), F (Y left and E's loop) and ー (O right).
+     * The three rows at the bottom are アルテ改2's, where they were. H B P x get keys of
+     * their own; H above K (K → up on アルテ改2), B above D (was D → right). N is on the
+     * left end of the second row (design §8.10.3, the best of all 40,320 orders of the
+     * upper 8 keys): from a vowel the word goes up-left to N and leaves it to the right or
+     * down, a corner for ん + か行・さ行・ま行 (げんき, かんそう, うんめい; with N on the
+     * top row N → K → I was a shallow bend and K dropped). Straight above N is x, the one
+     * letter ん never comes before: a stroke up through N to the key above it would pass
+     * N straight. P and M sit one key to the right. The weak spot left is A → N → P
+     * (さんぽ, ん + p is rare). ー stays O → right (a key of its own breaks the zigzag:
+     * ー → consonant → vowel runs straight down, design §8.10.4). V moves to X's left (M
+     * is no longer on the edge, a spill must point out of the keys). D → right = B and
+     * A → left = X stay as on アルテ改2 (outward, a second way), as do F (Y left and E's
+     * loop) and ー (O right).
      */
     val ZIGZAG5_KEYS: List<List<Key>> = listOf(
         listOf(
+            zigzag("X", 'x', ArteRole.CONSONANT, left = letter("V", 'v')),
             zigzag("P", 'p', ArteRole.CONSONANT),
-            zigzag("N", 'n', ArteRole.CONSONANT),
             zigzag("H", 'h', ArteRole.CONSONANT),
             zigzag("B", 'b', ArteRole.CONSONANT),
         ),
         listOf(
-            zigzag("M", 'm', ArteRole.CONSONANT, left = letter("V", 'v')),
-            zigzag("X", 'x', ArteRole.CONSONANT),
+            zigzag("N", 'n', ArteRole.CONSONANT),
+            zigzag("M", 'm', ArteRole.CONSONANT),
             zigzag("K", 'k', ArteRole.CONSONANT),
             zigzag("D", 'd', ArteRole.CONSONANT, right = letter("B", 'b')),
         ),
