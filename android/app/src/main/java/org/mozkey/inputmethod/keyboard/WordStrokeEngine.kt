@@ -89,18 +89,20 @@ import kotlin.math.min
  *    Y, a spill) is dropped when it closes, and corners in its box after it are none.
  *    A second loop makes two (gg), and a rest after it counts on as on any cell.
  *
- *  - アルテ改 (design new-layout §4.1 D; only where a cell has
- *    [StrokeEngine.Cell.entryRegisters], i.e. アルテ改's N): N is registered when the
- *    finger enters its core and dropped after a straight pass, exactly as Y (となり =
- *    T → O → N → A with N crossed at 19°). A Y entered after an N registered on entry
- *    (with no corner or rest between) judges its straight pass from that N's entry
- *    point instead of the last corner, so N → A crossing Y's core stays "na" even when
- *    N bent the path (とれない, not とれやい); likewise an N after a Y (as the design's
- *    simulation does: the previous entry point, Y or N). I's M spilled out of the 12
- *    keys replaces the I the corner registered (はま; [ArteLayout.KAI_VOWEL_KEY_CONSONANTS]),
- *    where A's c X and U's v keep the vowel. Also: a rest back on Y after its Z spilled
- *    out of the 12 keys adds the y (語中の じゃ = Z out and back, rest on Y, → A; on
- *    アルテ a rest there doubles L as before).
+ *  - アルテ改 (design new-layout §4.1 D, §9.2 E; only where a cell has
+ *    [StrokeEngine.Cell.entryRegisters], i.e. アルテ改's S T N R): such a key is
+ *    registered when the finger enters its core and dropped after a straight pass,
+ *    exactly as Y (だろう = D → A → R → O with R crossed at a shallow angle; あそこ). A Y
+ *    or entry key entered after another one registered on entry (with no corner or
+ *    rest between) judges its straight pass from that one's entry point instead of the
+ *    last corner, so a path bent at the first one is no turn at the next (as the
+ *    design's simulation does: the previous entry point). I's M and A's F spilled out
+ *    of the 12 keys replace the vowel the corner registered (はま, そふぁ;
+ *    [ArteLayout.KAI_VOWEL_KEY_CONSONANTS]) unless the finger rested on the vowel
+ *    before going out (rule R, §9.2: きも = K → I, a short rest, out left, → O), where
+ *    A's X and U's v keep the vowel. Also: a rest back on Y after its Z spilled out of
+ *    the 12 keys adds the y (語中の じゃ = Z out and back, rest on Y, → A; on アルテ a
+ *    rest there doubles L as before).
  *
  * Not yet (design §17.8): undoing the last stroke with ⌫ (W4).
  */
@@ -168,7 +170,12 @@ class WordStrokeEngine(
     private val start = cells[origin]
     private val vowelOrigin = start.role == ArteRole.VOWEL
 
-    /** アルテ改's word rules are on (design new-layout §4.1 D): some cell is registered on entry besides Y. */
+    /**
+     * アルテ改's word rules are on (design new-layout §4.1 D, §9.2): some cell is
+     * registered on entry besides Y. The layout flag of every アルテ改 rule (the entry
+     * base point, the vowel key consonants M F with rule R, the y after Z): no other
+     * layout has an entry key.
+     */
     private val kai = cells.any { it.entryRegisters }
 
     /**
@@ -355,9 +362,10 @@ class WordStrokeEngine(
     private var ySegmentX = 0f
     private var ySegmentY = 0f
 
-    // アルテ改 (D): where the last N or Y registered on entry was entered, while no corner
-    // or rest came after it (the base of the next one's straight pass, design new-layout
-    // §4.1), and the Ns registered that way (a loop on N replaces such an N, unless rested).
+    // アルテ改 (D): where the last Y or entry key (S T N R) registered on entry was entered,
+    // while no corner or rest came after it (the base of the next one's straight pass,
+    // design new-layout §4.1), and the keys registered that way (a loop on N replaces such
+    // an N, unless rested).
     private var entryValid = false
     private var entryX = 0f
     private var entryY = 0f
@@ -937,7 +945,7 @@ class WordStrokeEngine(
         val isY = cells[next].role == ArteRole.Y
         if (isY || cells[next].entryRegisters) {
             // Y counts on entry (design §6.2, §17.2.1); trackY / romajiOf drop it when it
-            // leads nowhere. アルテ改's N as well (D): trackY drops it after a straight pass.
+            // leads nowhere. アルテ改's S T N R as well (D): trackY drops them after a straight pass.
             val e = Element(nextId++, next, cells[next].letter, 1, false)
             list.add(e)
             visit = e.id
@@ -949,8 +957,8 @@ class WordStrokeEngine(
             yDeepX = x
             yDeepY = y
             if (kai && entryValid) {
-                // D: from the N (or Y) entered just before, with no corner since: N → A
-                // through Y's core is no turn at Y (とれない), nor Y → O through N's (かよう).
+                // D: from the entry key (or Y) entered just before, with no corner since: a
+                // turn at the first one is no turn at the next (N → A through Y's core).
                 ySegmentX = entryX
                 ySegmentY = entryY
             } else {
@@ -1040,13 +1048,13 @@ class WordStrokeEngine(
         }
         if (isRepeat(list, cell)) {
             if (cell == current && visit < 0) visit = list.last().id
-            // アルテ改 (D): a corner in the N registered on entry confirms it (no straight pass to drop).
+            // アルテ改 (D): a corner in the key registered on entry confirms it (no straight pass to drop).
             if (cells[cell].entryRegisters && yId == list.last().id) yId = -1
             observer?.onCorner(time, px, py, bend, cell, CornerOutcome.SAME_CELL)
             return
         }
         val visitIndex = list.indexOfFirst { it.id == visit }
-        // アルテ改 (D): found late, in the N registered on entry just before the next cell's letter: that N.
+        // アルテ改 (D): found late, in the key registered on entry just before the next cell's letter: that key.
         if (visitIndex > 0 && cells[cell].entryRegisters && list[visitIndex - 1].cell == cell) {
             observer?.onCorner(time, px, py, bend, cell, CornerOutcome.SAME_CELL)
             return
@@ -1095,7 +1103,7 @@ class WordStrokeEngine(
         return cells.indices.firstOrNull { cells[it].area.inset(tx, ty) >= 0f } ?: -1
     }
 
-    /** Drops a Y (アルテ改: an N) registered on entry that the path went straight through, once the finger has left it. */
+    /** Drops a Y (アルテ改: an S T N R) registered on entry that the path went straight through, once the finger has left it. */
     private fun trackY(x: Float, y: Float, time: Long) {
         if (yId < 0) return
         val index = list.indexOfFirst { it.id == yId }
@@ -1316,15 +1324,18 @@ class WordStrokeEngine(
      * corner that led out (h → b; rested hh → bb). On a vowel key the vowel stays
      * (か → かぁ = "kaxa"; こー = "ko-"), except an O just after another vowel, a corner
      * on the way to ー (ひー = H → I → O → right: on narrow keys I → O → right bends about
-     * 45°, so O is often registered).
+     * 45°, so O is often registered), and アルテ改's M / F out of a vowel the finger did
+     * not rest on.
      */
     private fun wayOut(last: Element, cell: Int, letter: Char): Boolean {
         if (last.cell != cell || last.spill >= 0 || last.letter != cells[cell].letter) return false
         if (cells[cell].role != ArteRole.VOWEL) return true
-        // アルテ改: I's M is a consonant of the word, not a small kana after the vowel: it
-        // replaces the I that led out (はま = H → A → I, out left, → A), as on a consonant
-        // key; so き + も needs a lift (design new-layout §3.1 A0, §5.1).
-        if (kai && letter in ArteLayout.KAI_VOWEL_KEY_CONSONANTS) return true
+        // アルテ改: I's M and A's F are consonants of the word, not a small kana after the
+        // vowel: they replace the vowel that led out (はま = H → A → I, out left, → A), as on
+        // a consonant key. Rule R (design new-layout §9.2): a vowel the finger rested on
+        // is a letter of its own and stays (きも = K → I, rest, out left, → O; かふぇ =
+        // K → A, rest, out left, → E), instead of a lift between き and も.
+        if (kai && letter in ArteLayout.KAI_VOWEL_KEY_CONSONANTS) return !last.rested
         val before = list.getOrNull(list.size - 2) ?: return false
         return letter == '-' && last.count == 1 && !last.rested && (before.letter in VOWELS || before.letter == '-')
     }

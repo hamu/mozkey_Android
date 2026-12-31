@@ -421,7 +421,7 @@ object KeyboardLayouts {
         arteFrame(ArteLayout.KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false), functionWeight)
 
     // ---- かな (アルテローマ字改) -----------------------------------------------
-    // The same frame around ArteLayout.KAI_KEYS (design new-layout §3.1 A0).
+    // The same frame around ArteLayout.KAI_KEYS (design new-layout §3.1 A0, §9).
     private fun kanaArteKai(showSwitchKey: Boolean, functionWeight: Float): KeyboardLayout =
         arteFrame(ArteLayout.KAI_KEYS, showSwitchKey, TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false), functionWeight)
 

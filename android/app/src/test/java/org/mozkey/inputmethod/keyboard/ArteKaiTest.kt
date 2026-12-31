@@ -15,9 +15,11 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * アルテローマ字改 (design new-layout §3.1 A0 + §4.1 D, "D-A0"): the アルテ keys where
- * they are, G = K up, F = K right, Z = Y left, M = I left (S → z and N → m kept for the
- * first letter), and N registered on entry in the word strokes. The same synthetic paths
+ * アルテローマ字改 (design new-layout §3.1 A0 + §4.1 D, "D-A0", improved by §9): the アルテ
+ * keys with T and N swapped (N on the second row's right with D, T in the third row's
+ * middle), G = K up, F = A left, Z = Y left, M = I left (S → z and T → d kept for the
+ * first letter), S T N R registered on entry in the word strokes, and a rest on I / A
+ * keeping the vowel before its M / F (rule R). The same synthetic paths
  * as WordStrokeEngineTest (1 px = 1 dp, the default flick threshold, the keys placed as
  * KeyboardView does with 3 dp gaps, full width 70 × 54 and the 60 % dock 42 × 54); every
  * check that names アルテ (KANA_ARTE) shows that layout is unchanged.
@@ -198,36 +200,57 @@ class ArteKaiTest {
     private fun flickLetters(key: Key): List<Char?> =
         (Key.LEFT..Key.DOWN).map { (key.flicks.getOrNull(it)?.action as? KeyAction.MozcChar)?.code?.toChar() }
 
+    /** アルテ's keys, but T and N swapped (design §9.2 s_TN). */
     @Test
-    fun theKeysStayWhereTheyAre() {
-        assertEquals(ArteLayout.KEYS.map { row -> row.map { it.label } }, ArteLayout.KAI_KEYS.map { row -> row.map { it.label } })
+    fun theKeysAreArtesWithTAndNSwapped() {
+        assertEquals(
+            listOf(listOf("A", "K", "H"), listOf("Y", "S", "N"), listOf("I", "T", "R"), listOf("U", "E", "O")),
+            ArteLayout.KAI_KEYS.map { row -> row.map { it.label } },
+        )
+        fun swapped(key: Key): String = when (key.label) {
+            "T" -> "N"
+            "N" -> "T"
+            else -> key.label
+        }
+        assertEquals(ArteLayout.KEYS.map { row -> row.map(::swapped) }, ArteLayout.KAI_KEYS.map { row -> row.map { it.label } })
         assertEquals(ArteLayout.KEYS.map { row -> row.map { it.arte } }, ArteLayout.KAI_KEYS.map { row -> row.map { it.arte } })
-        assertEquals(ArteLayout.KEYS.map { row -> row.map { it.action } }, ArteLayout.KAI_KEYS.map { row -> row.map { it.action } })
+        val keys = ArteLayout.KAI_KEYS.flatten().associateBy { it.label }
+        for (key in ArteLayout.KEYS.flatten()) assertEquals(key.label, key.action, keys.getValue(key.label).action)
+        // アルテ itself is as it was.
+        assertEquals(listOf("Y", "S", "T"), ArteLayout.KEYS[1].map { it.label })
+        assertEquals(listOf("I", "N", "R"), ArteLayout.KEYS[2].map { it.label })
     }
 
     @Test
     fun theFlicksOfArteKai() {
         val keys = ArteLayout.KAI_KEYS.flatten().associateBy { it.label }
         // left, up, right, down
-        assertEquals(listOf('c', 'x', null, null), flickLetters(keys.getValue("A")))
-        assertEquals(listOf(null, 'g', 'f', null), flickLetters(keys.getValue("K")))
+        assertEquals(listOf('f', 'x', null, null), flickLetters(keys.getValue("A")))
+        assertEquals(listOf(null, 'g', null, null), flickLetters(keys.getValue("K")))
         assertEquals(listOf(null, 'p', 'b', null), flickLetters(keys.getValue("H")))
         assertEquals(listOf('z', null, null, null), flickLetters(keys.getValue("Y")))
         assertEquals(listOf(null, null, 'z', null), flickLetters(keys.getValue("S")))
-        assertEquals(listOf(null, null, 'd', null), flickLetters(keys.getValue("T")))
+        assertEquals(listOf(null, null, 'd', null), flickLetters(keys.getValue("N")))
         assertEquals(listOf('m', null, null, null), flickLetters(keys.getValue("I")))
-        assertEquals(listOf(null, null, 'm', null), flickLetters(keys.getValue("N")))
+        assertEquals(listOf(null, null, 'd', null), flickLetters(keys.getValue("T")))
         assertEquals(listOf(null, 'j', 'w', null), flickLetters(keys.getValue("R")))
-        assertEquals(listOf("G", "F"), listOf(keys.getValue("K").flicks[Key.UP]!!.label, keys.getValue("K").flicks[Key.RIGHT]!!.label))
+        assertEquals("G", keys.getValue("K").flicks[Key.UP]!!.label)
+        assertNull(keys.getValue("K").flicks[Key.RIGHT])
+        assertEquals("F", keys.getValue("A").flicks[Key.LEFT]!!.label)
         assertEquals("Z", keys.getValue("Y").flicks[Key.LEFT]!!.label)
         assertEquals("M", keys.getValue("I").flicks[Key.LEFT]!!.label)
+        // だ行 is where it was on アルテ (the second row's right key, to the right), now on N.
+        assertEquals("D", keys.getValue("N").flicks[Key.RIGHT]!!.label)
+        assertEquals("d", keys.getValue("T").flicks[Key.RIGHT]!!.label)
         // S's up flick is the 10-key as on アルテ; the bottom row is アルテ's.
         assertEquals(KeyAction.Function(FunctionKey.MODE_ARTE_NUMBER), keys.getValue("S").flicks[Key.UP]!!.action)
         assertEquals(ArteLayout.KEYS[3], ArteLayout.KAI_KEYS[3])
-        // L and Q are gone (no word is spelt with them); ぁ… stay on A → up = X.
+        // L, Q and c are gone (no word is spelt with them); ぁ… stay on A → up = X, F is on A's left only.
         val letters = ArteLayout.KAI_KEYS.flatten().flatMap { flickLetters(it) }.filterNotNull()
         assertFalse('l' in letters)
         assertFalse('q' in letters)
+        assertFalse('c' in letters)
+        assertEquals(1, letters.count { it == 'f' })
         // アルテ itself is as it was.
         val arte = ArteLayout.KEYS.flatten().associateBy { it.label }
         assertEquals(listOf(null, 'f', 'g', null), flickLetters(arte.getValue("K")))
@@ -235,13 +258,15 @@ class ArteKaiTest {
         assertEquals(listOf('q', null, null, null), flickLetters(arte.getValue("I")))
     }
 
-    /** D (design §4.1): only アルテ改's N registers on entry; no key of アルテ does. */
+    /** D (design §4.1, §9.2 E): アルテ改's S N T R register on entry (not K H, nor the vowels); no key of アルテ does. */
     @Test
-    fun onlyArteKaisNRegistersOnEntry() {
-        assertEquals(listOf("N"), ArteLayout.KAI_KEYS.flatten().filter { it.arteEntry }.map { it.label })
+    fun arteKaisEntryKeys() {
+        assertEquals(listOf("S", "N", "T", "R"), ArteLayout.KAI_KEYS.flatten().filter { it.arteEntry }.map { it.label })
         assertTrue(ArteLayout.KEYS.flatten().none { it.arteEntry })
-        assertEquals(listOf("N"), standard.keys.filterIndexed { i, _ -> standard.cells[i].entryRegisters }.map { it.label })
+        assertEquals(listOf("S", "N", "T", "R"), standard.keys.filterIndexed { i, _ -> standard.cells[i].entryRegisters }.map { it.label })
         assertTrue(arteStandard.cells.none { it.entryRegisters })
+        // The other layouts have none either (the アルテ改 rules of WordStrokeEngine stay off there).
+        for (keys in listOf(ArteLayout.ZIGZAG_KEYS, ArteLayout.ZIGZAG5_KEYS)) assertTrue(keys.flatten().none { it.arteEntry })
     }
 
     @Test
@@ -269,15 +294,19 @@ class ArteKaiTest {
         for (g in both) {
             assertEquals("$g", "k", Word(g, "K").by(5f, -4f).up())
             assertEquals("$g", "g", Word(g, "K").by(0f, -30f).up())
-            assertEquals("$g", "f", Word(g, "K").by(30f, 0f).up())
             assertEquals("$g", "ga", Word(g, "K").by(0f, -60f).path("A").up())
-            assertEquals("$g", "fa", Word(g, "K").flick(0.0, 30f).path("A").up())
+            // F: A → left (語頭の ふぁ = out and back onto A, ふぉ = on to O).
+            assertEquals("$g", "f", Word(g, "A").by(-30f, 0f).up())
+            assertEquals("$g", "fa", Word(g, "A").out("A", Key.LEFT).path("A").up())
+            assertEquals("$g", "ふぁ", RomajiComposer.compose(Word(g, "A").out("A", Key.LEFT).path("A").up()))
+            assertEquals("$g", "fo", Word(g, "A").by(-30f, 0f).path("O").up())
             assertEquals("$g", "z", Word(g, "Y").by(-30f, 0f).up())
             assertEquals("$g", "za", Word(g, "Y").by(-30f, 0f).path("A").up())
             assertEquals("$g", "y", Word(g, "Y").by(3f, 3f).up())
-            // S → z and N → m stay for the first letter (the same letter in two places).
+            // S → z and T → d stay for the first letter (the same letter in two places); N → D.
             assertEquals("$g", "za", Word(g, "S").flick(0.0, 25f).path("A").up())
-            assertEquals("$g", "ma", Word(g, "N").flick(0.0, 25f).path("A").up())
+            assertEquals("$g", "da", Word(g, "T").flick(0.0, 25f).path("A").up())
+            assertEquals("$g", "da", Word(g, "N").flick(0.0, 22f).path("A").up())
             assertEquals("$g", "m", Word(g, "I").by(-30f, 0f).up())
             assertEquals("$g", "i", Word(g, "I").by(3f, 3f).up())
             assertEquals("$g", "x", Word(g, "A").by(0f, -30f).up())
@@ -287,7 +316,6 @@ class ArteKaiTest {
     @Test
     fun syllableStrokes() {
         for (g in both) {
-            assertEquals("$g", "fi", Syllable(g, "K").by(25f, 0f).toCell("I").up())
             assertEquals("$g", "ga", Syllable(g, "K").by(0f, -25f).toCell("A").up())
             assertEquals("$g", "ki", Syllable(g, "K").toCell("I").up())
             for (v in "AIUEO") {
@@ -295,16 +323,21 @@ class ArteKaiTest {
                 val i = g.cell("I")
                 assertEquals("$g M→$v", "m${v.lowercaseChar()}", Syllable(g, "I").to(i.area.left - 20f, i.centerY).toCell(v.toString()).up())
             }
+            for (v in "AIEO") {
+                val a = g.cell("A")
+                assertEquals("$g F→$v", "f${v.lowercaseChar()}", Syllable(g, "A").to(a.area.left - 20f, a.centerY).toCell(v.toString()).up())
+            }
+            assertEquals("$g", "f", Syllable(g, "A").by(-30f, 0f).up())
             assertEquals("$g", "z", Syllable(g, "Y").by(-30f, 0f).up())
             assertEquals("$g", "m", Syllable(g, "I").by(-30f, 0f).up())
             assertEquals("$g", "za", Syllable(g, "S").by(25f, 0f).toCell("A").up())
-            assertEquals("$g", "ma", Syllable(g, "N").by(25f, 0f).toCell("A").up())
+            assertEquals("$g", "da", Syllable(g, "T").by(25f, 0f).toCell("A").up())
         }
     }
 
     // ------------------------------------------------------------ が・ざ・ま行 in a word: spills (W2)
 
-    /** G (K up), Z (Y left), M (I left) out of the 12 keys and back: no loop for が・ざ・ま行 any more. */
+    /** G (K up), Z (Y left), M (I left), F (A left) out of the 12 keys and back: no loop for が・ざ・ま行・ふぁ any more. */
     @Test
     fun gZMSpillInAWord() {
         // start, through, spilled from, side, then, result
@@ -322,13 +355,14 @@ class ArteKaiTest {
             listOf("K", "UI", "I", Key.LEFT, "O", "kumo"), // くも
             listOf("T", "AI", "I", Key.LEFT, "I", "tami"), // たみ: back on I, the vowel is a new letter
             listOf("N", "I", "I", Key.LEFT, "I", "nmi"), // んみ
+            listOf("S", "OA", "A", Key.LEFT, "A", "sofa"), // そふぁ: F replaces the A that led out
+            listOf("K", "A", "A", Key.LEFT, "A", "kfa"), // A crossed straight: no a before the F
             // As on アルテ: the other spills, and A's X / U's v keep the vowel (かぁ).
             listOf("T", "AH", "H", Key.RIGHT, "ERU", "taberu"),
-            listOf("I", "T", "T", Key.RIGHT, "O", "ido"),
+            listOf("I", "N", "N", Key.RIGHT, "O", "ido"), // だ行 on N (the second row's right key)
             listOf("A", "R", "R", Key.RIGHT, "A", "awa"),
             listOf("T", "H", "H", Key.UP, "A", "tpa"),
             listOf("K", "A", "A", Key.UP, "A", "kaxa"),
-            listOf("K", "A", "A", Key.LEFT, "A", "kca"),
             listOf("K", "EU", "U", Key.LEFT, "U", "kevu"),
             listOf("O", "H", "H", Key.RIGHT, "U", "obu"),
         )
@@ -342,10 +376,11 @@ class ArteKaiTest {
             assertEquals("$g", "ながれ", RomajiComposer.compose(Word(g, "N").path("AK").out("K", Key.UP).path("ARE").up()))
             assertEquals("$g", "かぜ", RomajiComposer.compose(Word(g, "K").path("AY").out("Y", Key.LEFT).path("E").up()))
             assertEquals("$g", "はま", RomajiComposer.compose(Word(g, "H").path("AI").out("I", Key.LEFT).path("A").up()))
+            assertEquals("$g", "そふぁ", RomajiComposer.compose(Word(g, "S").path("OA").out("A", Key.LEFT).path("A").up()))
         }
     }
 
-    /** The spill letters of アルテ改: G on K's top, Z on Y's left, M on I's left; F is inward (a loop). */
+    /** The spill letters of アルテ改: G on K's top, F on A's left, Z on Y's left, M on I's left, D on N's right. */
     @Test
     fun theSpillLettersOfArteKai() {
         for (g in both) {
@@ -377,8 +412,8 @@ class ArteKaiTest {
             assertEquals(
                 "$g",
                 mapOf(
-                    "A$l" to 'c', "A$u" to 'x', "K$u" to 'g', "H$u" to 'p', "H$r" to 'b', "Y$l" to 'z',
-                    "T$r" to 'd', "I$l" to 'm', "R$r" to 'w', "U$l" to 'v', "O$r" to '-',
+                    "A$l" to 'f', "A$u" to 'x', "K$u" to 'g', "H$u" to 'p', "H$r" to 'b', "Y$l" to 'z',
+                    "N$r" to 'd', "I$l" to 'm', "R$r" to 'w', "U$l" to 'v', "O$r" to '-',
                 ),
                 found,
             )
@@ -386,14 +421,36 @@ class ArteKaiTest {
     }
 
     /**
-     * き + も: I's M replaces the I that led out, so a word with I right before M takes a
-     * lift (design §5.1): き, then I → left = M (the latch) → O = も.
+     * Rule R (design §9.2): I's M (A's F) replaces the vowel that led out, unless the
+     * finger rested on the vowel first: きも = K → I, a short rest, out left, → O (no lift
+     * any more); かふぁ = K → A, a rest, out left, back on A. Without the rest it is
+     * replaced as before (km…). The lift still works (き, then I → left = M → O = も).
      */
     @Test
-    fun iThenMTakesALift() {
+    fun aRestOnTheVowelKeepsItBeforeMOrF() {
         for (g in both) {
+            val kimo = Word(g, "K").path("I").rest(one).out("I", Key.LEFT).path("O").up()
+            assertEquals("$g", "kimo", kimo)
+            assertEquals("$g", "きも", RomajiComposer.compose(kimo))
+            assertEquals("$g", "kmo", Word(g, "K").path("I").out("I", Key.LEFT).path("O").up())
+            assertEquals("$g", "kafa", Word(g, "K").path("A").rest(one).out("A", Key.LEFT).path("A").up())
             assertEquals("$g", "ki", word(g, "K", "I"))
             assertEquals("$g", "mo", Word(g, "I").by(-20f, 0f).path("O").up())
+        }
+        // アルテ: I's Q keeps the vowel with or without a rest (the rule is アルテ改's only).
+        for (g in arteBoth) {
+            assertEquals("$g", "kiqo", Word(g, "K").path("I").out("I", Key.LEFT).path("O").up())
+        }
+    }
+
+    /** ふぁいる (語頭, A → left out and back onto A) and そふぁ (語中, the spill) as whole words. */
+    @Test
+    fun fInAWord() {
+        for (g in both) {
+            val fairu = Word(g, "A").out("A", Key.LEFT).path("AIRU").up()
+            assertEquals("$g", "fairu", fairu)
+            assertEquals("$g", "ふぁいる", RomajiComposer.compose(fairu))
+            assertEquals("$g", "sofa", Word(g, "S").path("OA").out("A", Key.LEFT).path("A").up())
         }
     }
 
@@ -414,7 +471,7 @@ class ArteKaiTest {
         }
     }
 
-    // ------------------------------------------------------------ loops (W3): F, and z m J as before
+    // ------------------------------------------------------------ loops (W3): z d J for the first letter only
 
     @Test
     fun theLoopLettersOfArteKai() {
@@ -427,34 +484,31 @@ class ArteKaiTest {
             }
             assertEquals(
                 "$g",
-                mapOf("K" to ('f' to Key.RIGHT), "S" to ('z' to Key.RIGHT), "N" to ('m' to Key.RIGHT), "R" to ('j' to Key.UP)),
+                mapOf("S" to ('z' to Key.RIGHT), "T" to ('d' to Key.RIGHT), "R" to ('j' to Key.UP)),
                 found,
             )
         }
     }
 
-    /** ふぁ系 by the loop in K: あふぉ, ふぁ (on the first key, as the latch); あま with N registered on entry first. */
+    /** The inward flicks still loop (W3): かじ in S, あだ in T; S and T were registered on entering them (D), the loop replaces them. */
     @Test
-    fun aLoopInKIsF() {
+    fun loopsInSAndT() {
         for (g in both) {
             for (cw in listOf(true, false)) {
                 val m = "$g clockwise $cw"
-                assertEquals(m, "afo", Word(g, "A").loopIn("K", clockwise = cw).path("O").up())
-                assertEquals(m, "fa", Word(g, "K").loopIn("K", clockwise = cw).path("A").up())
-                assertEquals(m, "ふぁ", RomajiComposer.compose(Word(g, "K").loopIn("K", clockwise = cw).path("A").up()))
                 assertEquals(m, "kazi", Word(g, "K").path("A").loopIn("S", clockwise = cw).path("I").up())
-                // N was registered on entering it (D): the loop replaces it, no ん + M.
-                assertEquals(m, "ama", Word(g, "A").loopIn("N", clockwise = cw).path("A").up())
+                assertEquals(m, "ada", Word(g, "A").loopIn("T", clockwise = cw).path("A").up())
             }
         }
     }
 
-    // ------------------------------------------------------------ D: N registered on entry (design §4.1)
+    // ------------------------------------------------------------ D: S T N R registered on entry (design §4.1, §9.2)
 
     /**
-     * The owner's words (design §0, §4.3): N crossed at a shallow angle is registered
-     * on entry and kept (19°, 33°), drawn through the middles of the keys; on アルテ the
-     * same paths lose the N (the reason for D), which shows アルテ is unchanged.
+     * The owner's words (design §0, §4.3): on アルテ N in the middle is crossed at a
+     * shallow angle and lost (the reason for D, and a check that アルテ is unchanged);
+     * on アルテ改 N is on the right end (a corner) and registered on entry, so they read
+     * as drawn through the middles of the keys.
      */
     @Test
     fun nIsRegisteredOnEntry() {
@@ -479,25 +533,58 @@ class ArteKaiTest {
         }
     }
 
-    /** A cell crossed in a straight line is still no letter: N dropped on the way out (15° rule), as Y. */
+    /**
+     * Design §9.1 / §9.2: the words アルテ改 lost before, now drawn straight through the
+     * middles of the keys. あろう・だろう (A → R → O: R crossed at a shallow angle, kept by
+     * E), あそこ (A → S → O), てんき・せんせい・けんさ (N no longer on the line E → S / K).
+     */
     @Test
-    fun nCrossedStraightIsDropped() {
+    fun theWeakWordsOfArteKai() {
+        val words = listOf(
+            "A" to "ROU", // あろう
+            "A" to "SOKO", // あそこ
+            "T" to "ENKI", // てんき
+            "S" to "ENSEI", // せんせい
+            "K" to "ENSA", // けんさ
+            "T" to "ONARI", // となり
+            "T" to "ANOSI", // たのし(い)
+            "O" to "KONAU", // おこなう
+        )
         for (g in both) {
-            assertEquals("$g", "uto", word(g, "U", "TO")) // U → T through N
+            for ((key, path) in words) assertEquals("$g $key$path", (key + path).lowercase(), word(g, key, path))
+            assertEquals("$g", "てんき", RomajiComposer.compose(word(g, "T", "ENKI")))
+            assertEquals("$g", "あそこ", RomajiComposer.compose(word(g, "A", "SOKO")))
+            // ほしゅう: S → Y → U, a rest on U for the second u.
+            assertEquals("$g", "hosyuu", Word(g, "H").path("OSYU").rest(two).up())
+            // だろう: D is N → right (the latch), then A → R → O → U.
+            assertEquals("$g", "darou", Word(g, "N").flick(0.0, 22f).path("AROU").up())
+        }
+    }
+
+    /**
+     * A cell crossed in a straight line is still no letter: S T N R dropped on the way out
+     * (15° rule), as Y. The crossings the owner asked about (design §9.5: A → T, H → I,
+     * U → T …), with T now in the middle of the third row.
+     */
+    @Test
+    fun entryKeysCrossedStraightAreDropped() {
+        for (g in both) {
+            assertEquals("$g", "uno", word(g, "U", "NO")) // U → N through T
             assertEquals("$g", "ko", word(g, "K", "O")) // through S, R
-            assertEquals("$g", "ke", word(g, "K", "E")) // through S, N
-            assertEquals("$g", "yo", word(g, "Y", "O")) // through N
+            assertEquals("$g", "ke", word(g, "K", "E")) // through S, T
+            assertEquals("$g", "kevu", Word(g, "K").path("EU").out("U", Key.LEFT).path("U").up())
+            assertEquals("$g", "yo", word(g, "Y", "O")) // through T
+            assertEquals("$g", "hi", word(g, "H", "I")) // through S
             assertEquals("$g", "ki", word(g, "K", "I"))
+            assertEquals("$g", "unn", word(g, "U", "N")) // through T
+            for (w in listOf("ATO", "ITA", "AITA", "KITA", "SITA", "HITO", "TATOE", "TUTA", "HAI", "ITU", "UTO", "UTAU")) {
+                assertEquals("$g $w", w.lowercase(), word(g, w.take(1), w.drop(1)))
+            }
             assertEquals("$g", "kyouto", word(g, "K", "YOUTO"))
             assertEquals("$g", "toukyou", word(g, "T", "OUKYOU"))
-            assertEquals("$g", "kayo", word(g, "K", "AYO")) // Y → O through N: N judged from Y's entry
+            assertEquals("$g", "kayo", word(g, "K", "AYO")) // Y → O through T: T judged from Y's entry
             assertEquals("$g", "kau", word(g, "K", "AYU"))
-            // てんき (E → N → K, a true straight line): still a rest on N (design §5.1).
-            assertEquals("$g", "teki", word(g, "T", "ENKI"))
-            assertEquals("$g", "tenki", Word(g, "T").path("EN").rest(one).path("KI").up())
         }
-        assertEquals("kesa", Word(standard, "K").path("EN").path("SA").up())
-        assertEquals("kensa", Word(standard, "K").path("EN").rest(one).path("SA").up())
     }
 
     @Test
@@ -518,9 +605,10 @@ class ArteKaiTest {
     }
 
     /**
-     * とれやい / とれにゃい (design §2.2): N → A crossing Y's core off the middle. On アルテ
-     * Y stays (judged from the corner at E, N's bend counts); アルテ改 judges Y from N's
-     * entry point, so it is a straight pass and N stays: とれない.
+     * とれやい / とれにゃい (design §2.2): on アルテ N → A crosses Y's core off the middle and
+     * Y stays (judged from the corner at E, N's bend counts). On アルテ改 N is on the right
+     * end of the second row: E → N → A is a sharp corner at N and N → A runs above Y, so
+     * the same drawing (N and A off their middles) is とれない.
      */
     @Test
     fun noToreyai() {
@@ -552,6 +640,7 @@ class ArteKaiTest {
         }
     }
 
+    /** The debug log's entry events (N_ENTER / N_DROP, named when N was the only entry key) carry the key's letter. */
     @Test
     fun theDebugLogTellsNInAndOut() {
         for (g in both) {
@@ -559,12 +648,26 @@ class ArteKaiTest {
             kept.path("ONA")
             val keptEvents = (kept.engine.observer as Events).kinds
             assertTrue("$g", (StrokeEventKind.N_ENTER to 'n') in keptEvents)
-            assertFalse("$g", keptEvents.any { it.first == StrokeEventKind.N_DROP })
+            assertFalse("$g", keptEvents.any { it.first == StrokeEventKind.N_DROP && it.second == 'n' })
             val crossed = Word(g, "U").also { it.engine.observer = Events() }
-            crossed.path("T")
+            crossed.path("N")
             val crossedEvents = (crossed.engine.observer as Events).kinds
-            assertTrue("$g", (StrokeEventKind.N_ENTER to 'n') in crossedEvents)
-            assertTrue("$g", (StrokeEventKind.N_DROP to 'n') in crossedEvents)
+            assertTrue("$g", (StrokeEventKind.N_ENTER to 't') in crossedEvents)
+            assertTrue("$g", (StrokeEventKind.N_DROP to 't') in crossedEvents)
+            // K → E: straight down the middle, through S and T.
+            val down = Word(g, "K").also { it.engine.observer = Events() }
+            down.path("E")
+            val downEvents = (down.engine.observer as Events).kinds
+            for (c in "st") {
+                assertTrue("$g $c", (StrokeEventKind.N_ENTER to c) in downEvents)
+                assertTrue("$g $c", (StrokeEventKind.N_DROP to c) in downEvents)
+            }
+            // あろう: R entered and kept.
+            val arou = Word(g, "A").also { it.engine.observer = Events() }
+            arou.path("ROU")
+            val arouEvents = (arou.engine.observer as Events).kinds
+            assertTrue("$g", (StrokeEventKind.N_ENTER to 'r') in arouEvents)
+            assertFalse("$g", (StrokeEventKind.N_DROP to 'r') in arouEvents)
         }
         // アルテ: no N events.
         val arte = Word(arteStandard, "U").also { it.engine.observer = Events() }
@@ -577,6 +680,7 @@ class ArteKaiTest {
         assertEquals(StrokeEventKind.N_ENTER, StrokeEventKind.of('N'))
         assertEquals(StrokeEventKind.N_DROP, StrokeEventKind.of('D'))
         assertEquals("N素通り", StrokeAnalysis.eventTag(StrokeEventKind.N_DROP, 'n', 0))
+        assertEquals("S素通り", StrokeAnalysis.eventTag(StrokeEventKind.N_DROP, 's', 0))
         assertNull(StrokeAnalysis.eventTag(StrokeEventKind.N_ENTER, 'n', 1))
         val r = StrokeRecord(
             startedAt = 1L, mode = StrokeMode.WORD, outcome = StrokeOutcome.STROKE, origin = 0, durationMs = 300L,

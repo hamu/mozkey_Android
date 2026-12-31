@@ -42,7 +42,7 @@ object StrokeAnalysis {
 
     /**
      * The cells that got a letter: the start, corners registered, rests, spills, loops
-     * and Y (アルテ改: N) on entry (a Y dropped later as a straight pass is still listed: it was
+     * and Y (アルテ改: S T N R) on entry (a Y dropped later as a straight pass is still listed: it was
      * registered for a while; the event list shows the drop).
      */
     fun registeredCells(r: StrokeRecord): Set<Int> {
@@ -166,7 +166,8 @@ object StrokeAnalysis {
         StrokeEventKind.LOOP_MISS -> "◯$count%"
         StrokeEventKind.SPILL_MISS -> "張不足"
         StrokeEventKind.Y_DROP -> "Y素通り"
-        StrokeEventKind.N_DROP -> "N素通り"
+        // アルテ改's entry keys (S T N R): by the letter ("N素通り", "S素通り").
+        StrokeEventKind.N_DROP -> "${letter.uppercaseChar()}素通り"
         StrokeEventKind.CLEAR -> "取消"
         StrokeEventKind.Y_ENTER, StrokeEventKind.N_ENTER -> null
     }
