@@ -213,25 +213,25 @@ class ArteZigzag5Test {
         assertEquals(zigzag.rowHeightDp, five.rowHeightDp)
         assertEquals(54f, five.rowHeightDp)
         assertEquals(zigzag.rows.size + 1, five.rows.size)
-        // The function columns: アルテ改2's counted from the bottom, 🌐 on the top left with
-        // 123 (the 10-key) below it, ⌫ on the second row (as high as on アルテ改2's top row
-        // counted from the bottom) and the long vowel key ー in the top right corner.
+        // The function columns: アルテ改2's counted from the bottom, 🌐 and ⌫ in the top
+        // corners (delete on top, owner's decision), and between them 123 (the 10-key) on
+        // the left and the long vowel key ー on the right.
         val fnLabels = five.rows.map { row -> row.filter { it.functional }.map { it.label } }
         val zigzagLabels = zigzag.rows.map { row -> row.filter { it.functional }.map { it.label } }
-        assertEquals(listOf(zigzagLabels[0].first(), KeyboardLayouts.LABEL_LONG_VOWEL), fnLabels[0])
-        assertEquals(listOf(ArteLayout.NUMBER_SWITCH_LABEL, KeyboardLayouts.LABEL_BACKSPACE), fnLabels[1])
+        assertEquals(listOf(zigzagLabels[0].first(), KeyboardLayouts.LABEL_BACKSPACE), fnLabels[0])
+        assertEquals(listOf(ArteLayout.NUMBER_SWITCH_LABEL, KeyboardLayouts.LABEL_LONG_VOWEL), fnLabels[1])
         assertEquals(zigzagLabels.drop(1), fnLabels.drop(2))
         val number = five.rows[1].first()
         assertEquals(KeyAction.Function(FunctionKey.MODE_ARTE_NUMBER), number.action)
         assertFalse(number.repeatable)
         val backspaces = five.rows.flatten().filter { it.action == KeyAction.Function(FunctionKey.BACKSPACE) }
         assertEquals(1, backspaces.size)
-        assertSame(five.rows[1].last(), backspaces.single())
+        assertSame(five.rows[0].last(), backspaces.single())
         assertTrue(backspaces.single().repeatable && backspaces.single().functional)
         // ー: a tap sends '-' to Mozc, exactly as O's right flick (the romaji table makes it
         // ー, extending the composition or starting one). Drawn as a function key and outside
         // the アルテ keys (no stroke cell, no flicks), fired on release, not repeated.
-        val longVowel = five.rows[0].last()
+        val longVowel = five.rows[1].last()
         val oKey = five.rows.flatten().single { it.arte != null && it.label == "O" }
         assertEquals("ー", longVowel.label)
         assertEquals(KeyAction.MozcChar('-'.code), longVowel.action)

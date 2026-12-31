@@ -443,11 +443,11 @@ object KeyboardLayouts {
     // keep their size; the side dock narrows the width only, as on アルテ改2. The function
     // columns stay as on アルテ改2 counted from the bottom (←/→, 記号/空白, ABC/⏎ by the
     // thumb), 🌐 stays in the top left corner, and the new row between them gets the
-    // 10-key (123, also D → up) on the left. On the right ⌫ stays where it is on アルテ改2
-    // counted from the bottom (the second row), and the top right corner, a second ⌫ until 2026-12-31,
-    // is the long vowel key ー (owner's decision): the same '-' as O's right flick, through
-    // the romaji table (ー in the composition). It is drawn and placed as a function key
-    // so the character area (trim flick, strokes) stays the 4 × 5 keys.
+    // 10-key (123, also D → up) on the left. On the right ⌫ is in the top right corner
+    // (owner's decision: delete on top, as with a hardware Backspace) and the second row,
+    // a second ⌫ until 2026-12-31, is the long vowel key ー: the same '-' as O's right
+    // flick, through the romaji table (ー in the composition). It is drawn and placed as a
+    // function key so the character area (trim flick, strokes) stays the 4 × 5 keys.
     private fun kanaArteZigzag5(showSwitchKey: Boolean, functionWeight: Float): KeyboardLayout {
         val k = ArteLayout.ZIGZAG5_KEYS
         val w = functionWeight
@@ -455,9 +455,10 @@ object KeyboardLayouts {
             rowHeightDp = 54f,
             trim = TrimSpec(ArteLayout.TRIM_ACTION, needsTurnFlick = false),
             rows = listOf(
-                listOf(switchKeySlot(showSwitchKey, w)) + k[0] + longVowelKey(w),
-                listOf(fn(ArteLayout.NUMBER_SWITCH_LABEL, FunctionKey.MODE_ARTE_NUMBER, weight = w)) + k[1] +
+                listOf(switchKeySlot(showSwitchKey, w)) + k[0] +
                     fn(LABEL_BACKSPACE, FunctionKey.BACKSPACE, weight = w, repeatable = true),
+                listOf(fn(ArteLayout.NUMBER_SWITCH_LABEL, FunctionKey.MODE_ARTE_NUMBER, weight = w)) + k[1] +
+                    longVowelKey(w),
                 listOf(fn("←", FunctionKey.LEFT, weight = w, repeatable = true)) + k[2] +
                     fn("→", FunctionKey.RIGHT, weight = w, repeatable = true),
                 listOf(fn("記号", FunctionKey.MODE_SYMBOL, weight = w)) + k[3] + fn(LABEL_SPACE, FunctionKey.SPACE, weight = w),
