@@ -94,9 +94,11 @@ import kotlin.math.min
  *    registered when the finger enters its core and dropped after a straight pass,
  *    exactly as Y (だろう = D → A → R → O with R crossed at a shallow angle; あそこ). A Y
  *    or entry key entered after another one registered on entry (with no corner or
- *    rest between) judges its straight pass from that one's entry point instead of the
- *    last corner, so a path bent at the first one is no turn at the next (as the
- *    design's simulation does: the previous entry point). I's M and A's F spilled out
+ *    rest between) judges its straight pass from where the finger left that one (its
+ *    entry point while the finger is still in it) instead of the last corner, so a path
+ *    bent in the first one is no turn at the next: N → A off the middles in とれない,
+ *    bent in N, clips S's core and drops it (the design's simulation took the previous
+ *    entry point, which counted N's bend at S: とれんさい). I's M and A's F spilled out
  *    of the 12 keys replace the vowel the corner registered (はま, そふぁ;
  *    [ArteLayout.KAI_VOWEL_KEY_CONSONANTS]) unless the finger rested on the vowel
  *    before going out (rule R, §9.2: きも = K → I, a short rest, out left, → O), where
@@ -363,12 +365,15 @@ class WordStrokeEngine(
     private var ySegmentY = 0f
 
     // アルテ改 (D): where the last Y or entry key (S T N R) registered on entry was entered,
-    // while no corner or rest came after it (the base of the next one's straight pass,
-    // design new-layout §4.1), and the keys registered that way (a loop on N replaces such
-    // an N, unless rested).
+    // while no corner or rest came after it, and where the finger left it (the base of the
+    // next one's straight pass, design new-layout §4.1: the point left, else the entry
+    // point), and the keys registered that way (a loop on N replaces such an N, unless rested).
     private var entryValid = false
     private var entryX = 0f
     private var entryY = 0f
+    private var entryLeft = false
+    private var entryLeftX = 0f
+    private var entryLeftY = 0f
     private val entryIds = HashSet<Int>()
 
     init {
@@ -958,9 +963,10 @@ class WordStrokeEngine(
             yDeepY = y
             if (kai && entryValid) {
                 // D: from the entry key (or Y) entered just before, with no corner since: a
-                // turn at the first one is no turn at the next (N → A through Y's core).
-                ySegmentX = entryX
-                ySegmentY = entryY
+                // turn in the first one is no turn at the next (N → A through Y's or S's
+                // core). From where the finger left it, so its bend does not count here.
+                ySegmentX = if (entryLeft) entryLeftX else entryX
+                ySegmentY = if (entryLeft) entryLeftY else entryY
             } else {
                 ySegmentX = segmentX
                 ySegmentY = segmentY
@@ -970,6 +976,7 @@ class WordStrokeEngine(
                 entryValid = true
                 entryX = x
                 entryY = y
+                entryLeft = false
             }
             observer?.onEvent(time, if (isY) StrokeEventKind.Y_ENTER else StrokeEventKind.N_ENTER, next, e.letter, 1)
         }
@@ -1119,6 +1126,12 @@ class WordStrokeEngine(
                 yDeepY = y
             }
             return
+        }
+        // アルテ改 (D): the finger left the key entered last; the next one judges from here.
+        if (kai && entryValid) {
+            entryLeft = true
+            entryLeftX = x
+            entryLeftY = y
         }
         val dropped = yId
         yId = -1

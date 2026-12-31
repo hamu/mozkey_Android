@@ -498,8 +498,8 @@ class ArteKaiTest {
      * The owner's words (design §0, §4.3): N crossed at a shallow angle is registered
      * on entry and kept (19°, 33°), drawn through the middles of the keys; on アルテ the
      * same paths lose the N (the reason for D), which shows アルテ is unchanged. N → A
-     * runs between Y and S: whichever it crosses is dropped (straight from N's entry),
-     * no んさ (the reason T and N went back, design §9.2 s_TN).
+     * runs between Y and S: whichever it crosses is dropped (straight from where it left
+     * N), no んさ (the reason T and N went back, design §9.2 s_TN).
      */
     @Test
     fun nIsRegisteredOnEntry() {
@@ -598,7 +598,9 @@ class ArteKaiTest {
     /**
      * とれやい / とれにゃい (design §2.2): N → A crossing Y's core off the middle. On アルテ
      * Y stays (judged from the corner at E, N's bend counts); アルテ改 judges Y (and S)
-     * from N's entry point, so it is a straight pass and N stays: とれない.
+     * from where the path left N, so it is a straight pass and N stays: とれない. On the
+     * docked keys with N drawn at its upper right the line clips S's core; judged from
+     * N's entry point (N's bend counted at S, 18°) that S stayed: とれんさい.
      */
     @Test
     fun noToreyai() {
