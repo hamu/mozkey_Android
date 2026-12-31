@@ -4,9 +4,8 @@ import org.mozkey.inputmethod.keyboard.KeyboardMode
 
 /**
  * The kana keyboard: 12-key flick, QWERTY romaji, or アルテローマ字 (12-key romaji with
- * strokes from a consonant to a vowel), or アルテローマ字改 (the same keys with T and N
- * swapped, other flicks and S T N R registered on entry, design new-layout §3.1 A0 +
- * §4.1 D + §9), or
+ * strokes from a consonant to a vowel), or アルテローマ字改 (the same keys with other
+ * flicks and S T N R registered on entry, design new-layout §3.1 A0 + §4.1 D + §9), or
  * アルテローマ字改2 (4 × 4 keys with the vowels along the bottom, design new-layout §8.7
  * "g44p2"), or アルテローマ字改3 (4 × 5 keys, H B P x keys of their own, か・さ・た・は down
  * the right two columns with the voiced consonant to the right, design new-layout §8.9, §8.10.6). Stored as "flick" / "qwerty" / "arte" / "arte_kai" / "arte_zigzag" / "arte_zigzag5".

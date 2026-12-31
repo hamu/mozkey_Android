@@ -149,29 +149,28 @@ object ArteLayout {
     )
 
     /**
-     * アルテローマ字改 (design new-layout §3.1 A0, §5.1 "D-A0", improved by §9 "E＋R＋F＋TN",
-     * the owner's choice of 2027-01-01): アルテ's keys but T and N swapped, with the flicks
-     * moved so that no loop (W3) is needed in a word:
+     * アルテローマ字改 (design new-layout §3.1 A0, §5.1 "D-A0", improved by §9 "E＋R＋F"
+     * without s_TN): every key where it is in [KEYS], with the flicks moved so that no
+     * loop (W3) is needed in a word:
      *
      * ```
      *   A (左 F・上 X)            K (上 G)              H (上 P・右 B)
-     *   Y (左 Z)                  S (右 z・上 123)      N (右 D)
-     *   I (左 M)                  T (右 d)              R (上 J・右 W)
+     *   Y (左 Z)                  S (右 z・上 123)      T (右 D)
+     *   I (左 M)                  N (右 m)              R (上 J・右 W)
      *   U (左 v・右 。・下 〜)    E (左 ！・右 、・下 （)   O (左 ？・右 ー・下 ）)
      * ```
      *
      * G is K's up flick and F A's left (out of the 12 keys: spills in a word); Z is Y's
-     * left and M I's left (spills). N is on the right end of the second row (§9.2 s_TN: N
-     * is no longer crossed straight between the vowels, となり・てんき・せんせい) and keeps D
-     * on its right, where T had it: だ行 is the same finger move as before (out of the
-     * second row's right key to the right). T is in the middle of the third row with d on
-     * its right, and S keeps z: both inward, for the first letter's latch (lower case:
-     * the same letter in two places). L, Q, c and K's F are gone (no word is spelt with
-     * L Q c; ぁ ぃ … stay on A → up = X; F has its spill on A).
+     * left and M I's left (spills). S → right = z and N → right = m stay for the first
+     * letter's latch (inward: the same letter in two places). L, Q, c and K's F are gone
+     * (no word is spelt with L Q c; ぁ ぃ … stay on A → up = X; F has its spill on A).
+     * T and N stay where アルテ has them: the owner tried them swapped (§9.2 s_TN,
+     * 2027-01-01) and went back, as N on the second row's right put K and S on the way
+     * from N to A (んさ・んか in となり).
      *
      * S T N R are registered on entering their core like Y ([Key.arteEntry], design §4.1
-     * D, §9.2 E): the word strokes keep one crossed at a shallow angle (だろう, あそこ,
-     * ほしゅう), and drop one crossed straight. K and H, on the outer row, are corners only.
+     * D, §9.2 E): the word strokes keep one crossed at a shallow angle (となり, だろう,
+     * あそこ), and drop one crossed straight. K and H, on the outer row, are corners only.
      */
     val KAI_KEYS: List<List<Key>> = listOf(
         listOf(
@@ -182,11 +181,11 @@ object ArteLayout {
         listOf(
             key("Y", 'y', ArteRole.Y, left = letter("Z", 'z')),
             key("S", 's', ArteRole.CONSONANT, up = NUMBER_SWITCH, right = letter("z", 'z'), entry = true),
-            key("N", 'n', ArteRole.CONSONANT, right = letter("D", 'd'), entry = true),
+            key("T", 't', ArteRole.CONSONANT, right = letter("D", 'd'), entry = true),
         ),
         listOf(
             key("I", 'i', ArteRole.VOWEL, left = letter("M", 'm')),
-            key("T", 't', ArteRole.CONSONANT, right = letter("d", 'd'), entry = true),
+            key("N", 'n', ArteRole.CONSONANT, right = letter("m", 'm'), entry = true),
             key("R", 'r', ArteRole.CONSONANT, up = letter("J", 'j'), right = letter("W", 'w'), entry = true),
         ),
         KEYS[3],
