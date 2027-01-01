@@ -92,7 +92,9 @@ import kotlin.math.min
  *  - アルテ改 (design new-layout §4.1 D, §9.2 E; only where a cell has
  *    [StrokeEngine.Cell.entryRegisters], i.e. アルテ改's S T N R): such a key is
  *    registered when the finger enters its core and dropped after a straight pass,
- *    exactly as Y (だろう = D → A → R → O with R crossed at a shallow angle; あそこ). A Y
+ *    exactly as Y (だろう = D → A → R → O with R crossed at a shallow angle; あそこ), but
+ *    not the key the first letter's inward flick reaches into (ず = S → right = z into
+ *    T → U, む = N → right = m into R → U: the flick's way, as its corner). A Y
  *    or entry key entered after another one registered on entry (with no corner or
  *    rest between) judges its straight pass from where the finger left that one (its
  *    entry point while the finger is still in it) instead of the last corner, so a path
@@ -948,7 +950,12 @@ class WordStrokeEngine(
             return
         }
         val isY = cells[next].role == ArteRole.Y
-        if (isY || cells[next].entryRegisters) {
+        // アルテ改 (D): the first letter's inward flick reaches into the key next to it
+        // (S → right = z into T, N → right = m into R): that key is the flick's way, not a
+        // letter entered, as a corner there is no letter ([corner]'s LATCH_TURN). Else
+        // ず = S → right → U is "ztu" (zつ), む "mru".
+        val latchWay = !isY && list.size == 1 && latchedFlick >= 0 && next == latchNeighbor()
+        if (!latchWay && (isY || cells[next].entryRegisters)) {
             // Y counts on entry (design §6.2, §17.2.1); trackY / romajiOf drop it when it
             // leads nowhere. アルテ改's S T N R as well (D): trackY drops them after a straight pass.
             val e = Element(nextId++, next, cells[next].letter, 1, false)

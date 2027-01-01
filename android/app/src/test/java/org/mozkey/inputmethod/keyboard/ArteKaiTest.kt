@@ -303,6 +303,31 @@ class ArteKaiTest {
         }
     }
 
+    /**
+     * The inward first-letter flicks drawn into the next key's middle (S → right = z into
+     * T, N → right = m into R; the owner's report of 2027-01-01: ず came out as zつ): T and
+     * R are registered on entry in a word, but the key the latch reaches into is the
+     * flick's way, no letter. The outward ones (T → D, R → W) as well.
+     */
+    @Test
+    fun theInwardFlicksIntoTheNextKey() {
+        for (g in both) {
+            assertEquals("$g", "zu", Word(g, "S").path("TU").up())
+            assertEquals("$g", "ず", RomajiComposer.compose(Word(g, "S").path("TU").up()))
+            assertEquals("$g", "zo", Word(g, "S").path("TO").up())
+            assertEquals("$g", "ma", Word(g, "N").path("RA").up())
+            assertEquals("$g", "mu", Word(g, "N").path("RU").up())
+            assertEquals("$g", "mo", Word(g, "N").path("RO").up())
+            assertEquals("$g", "む", RomajiComposer.compose(Word(g, "N").path("RU").up()))
+            assertEquals("$g", "z", Word(g, "S").path("T").up())
+            assertEquals("$g", "m", Word(g, "N").path("R").up())
+            assertEquals("$g", "da", Word(g, "T").flick(0.0, 22f).path("A").up())
+            assertEquals("$g", "wa", Word(g, "R").flick(0.0, 22f).path("A").up())
+            // Without the latch T is still a letter entered (すと).
+            assertEquals("$g", "suto", word(g, "S", "UTO"))
+        }
+    }
+
     @Test
     fun syllableStrokes() {
         for (g in both) {
