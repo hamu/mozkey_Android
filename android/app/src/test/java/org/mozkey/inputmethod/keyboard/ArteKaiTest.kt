@@ -322,7 +322,10 @@ class ArteKaiTest {
             assertEquals("$g", "z", Word(g, "S").path("T").up())
             assertEquals("$g", "m", Word(g, "N").path("R").up())
             assertEquals("$g", "da", Word(g, "T").flick(0.0, 22f).path("A").up())
-            assertEquals("$g", "wa", Word(g, "R").flick(0.0, 22f).path("A").up())
+            // R's flick out of R's hold, as WordStrokeEngineTest's わたし: a 22 px one stays in
+            // it on the docked keys, the finger passes the tap zone again on its way to A,
+            // heading 44.5° off up (within FLICK_HALF_DEG), and the latch moves to J ("ja").
+            assertEquals("$g", "wa", Word(g, "R").flick(0.0, 25f).path("A").up())
             // Without the latch T is still a letter entered (すと).
             assertEquals("$g", "suto", word(g, "S", "UTO"))
         }
